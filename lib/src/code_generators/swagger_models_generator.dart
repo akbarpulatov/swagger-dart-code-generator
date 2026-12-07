@@ -81,11 +81,13 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
       );
     }
 
+    final docComment = generateDocComment(schema.description);
+
     if (schema.anyOf.isNotEmpty) {
       if (schema.type == kObject) {
-        return 'typedef $className = Map<String, dynamic>;';
+        return '${docComment}typedef $className = Map<String, dynamic>;';
       } else {
-        return 'typedef $className = Object;';
+        return '${docComment}typedef $className = Object;';
       }
     }
 
@@ -99,21 +101,21 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           final itemSchema = allClasses[getValidatedClassName(ref.getUnformattedRef())];
 
           if (itemSchema != null && kBasicTypes.contains(itemSchema.type)) {
-            return 'typedef $className = List<${kBasicTypesMap[itemSchema.type]}>;';
+            return '${docComment}typedef $className = List<${kBasicTypesMap[itemSchema.type]}>;';
           }
 
           final itemType = getValidatedClassName(ref.getUnformattedRef());
-          return 'typedef $className = List<$itemType>;';
+          return '${docComment}typedef $className = List<$itemType>;';
         }
 
         final itemsType = items.type;
 
         if (itemsType != kObject) {
-          return 'typedef $className = List<Object>;';
+          return '${docComment}typedef $className = List<Object>;';
         }
 
         if (kBasicTypes.contains(itemsType)) {
-          return 'typedef $className = List<${kBasicTypesMap[itemsType]}>;';
+          return '${docComment}typedef $className = List<${kBasicTypesMap[itemsType]}>;';
         }
 
         final itemClassName = '$className\$Item';
@@ -138,10 +140,10 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           allClasses,
         );
 
-        return 'typedef $className = List<$itemClassName>; $resultClass';
+        return '${docComment}typedef $className = List<$itemClassName>; $resultClass';
       }
 
-      return 'typedef $className = List<Object>;';
+      return '${docComment}typedef $className = List<Object>;';
     }
 
     return generateModelClassString(
@@ -487,6 +489,61 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
     }
   }
 
+  /// `, defaultValue: ...` for the spec default [value] of a field of
+  /// [typeName], or '' when `use_schema_default_values` is off or the value
+  /// has no constant literal of that type.
+  String generateSchemaDefaultValue(String typeName, Object? value) {
+    if (!options.useSchemaDefaultValues) {
+      return '';
+    }
+
+    final literal = _defaultValueLiteral(typeName, value);
+
+    if (literal == null) {
+      return '';
+    }
+
+    return ', defaultValue: $literal';
+  }
+
+  String? _defaultValueLiteral(String typeName, Object? value) {
+    switch (typeName) {
+      case 'String':
+        return value is String ? stringLiteral(value) : null;
+      case 'int':
+        return value is int ? '$value' : null;
+      case 'double':
+        return value is num ? '${value.toDouble()}' : null;
+      case 'num':
+        return value is num ? '$value' : null;
+      case 'bool':
+        return value is bool ? '$value' : null;
+    }
+
+    if (typeName.startsWith('List<') && value is List) {
+      final itemType = typeName.substring(5, typeName.length - 1);
+      final items = value.map((item) => _defaultValueLiteral(itemType, item)).toList();
+
+      if (items.contains(null)) {
+        return null;
+      }
+
+      return '<$itemType>[${items.join(', ')}]';
+    }
+
+    return null;
+  }
+
+  /// The `default` of [prop]. With `use_schema_default_values` a property
+  /// without one takes the `default` of the schema it refers to.
+  Object? getPropertyDefaultValue(SwaggerSchema prop, SwaggerSchema? refSchema) {
+    if (!options.useSchemaDefaultValues) {
+      return prop.defaultValue;
+    }
+
+    return prop.defaultValue ?? refSchema?.defaultValue;
+  }
+
   String generateIncludeIfNullString() {
     if (options.includeIfNull == null) {
       return '';
@@ -678,10 +735,20 @@ class $className implements json.JsonConverter<${value.type}, dynamic> {
           returnType = '$returnType?';
         }
 
+        var fromJsonValue = '$enumNameCamelCase$fromJsonSuffix(value, $defaultValueString)';
+
+        // A missing key comes in as null, which the enum functions turn into
+        // null or swaggerGeneratedUnknown (the list ones use the default).
+        // JsonKey.defaultValue would not compile: json_serializable writes the
+        // enum value without the `enums.` import prefix.
+        if (options.useSchemaDefaultValues && !isList) {
+          fromJsonValue = 'value == null ? $defaultValueString : $fromJsonValue';
+        }
+
         fromJson =
             '''
 
-static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fromJsonSuffix(value, $defaultValueString);
+static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
             ''';
       }
     }
@@ -984,6 +1051,7 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
     required String propertyName,
     required List<String> requiredProperties,
     required Map<String, String> basicTypesMap,
+    required Map<String, SwaggerSchema> allClasses,
   }) {
     final allOf = prop.allOf;
     String typeName;
@@ -1011,19 +1079,24 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
 
     final includeIfNullString = generateIncludeIfNullString();
 
+    final refSchema = allClasses[getValidatedClassName(allOf.first.ref.getUnformattedRef())];
+    final defaultValue = getPropertyDefaultValue(prop, refSchema);
+
     final unknownEnumValue = generateEnumValue(
       allEnumNames: allEnumNames,
       allEnumListNames: allEnumListNames,
       propertyName: propertyName,
       typeName: typeName,
-      defaultValue: prop.defaultValue,
+      defaultValue: defaultValue,
       isList: false,
       className: className,
       isNullable: isNullable(className, requiredProperties, propertyKey, prop),
     );
 
+    final schemaDefaultValue = generateSchemaDefaultValue(typeName, defaultValue);
+
     final jsonKeyContent =
-        "@JsonKey(name: '${_validatePropertyKey(propertyKey)}'$includeIfNullString${unknownEnumValue.jsonKey})\n";
+        "@JsonKey(name: '${_validatePropertyKey(propertyKey)}'$includeIfNullString${unknownEnumValue.jsonKey}$schemaDefaultValue)\n";
 
     final deprecatedContent = prop.deprecated ? kDeprecatedAnnotation : '';
 
@@ -1081,16 +1154,20 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
         (refSchema?.isUnion == true && refSchema!.unionHasNullBranch) ||
         !requiredProperties.contains(propertyKey);
 
+    final defaultValue = getPropertyDefaultValue(prop, refSchema);
+
     final unknownEnumValue = generateEnumValue(
       allEnumNames: allEnumNames,
       allEnumListNames: allEnumListNames,
       propertyName: propertyName,
       typeName: typeName,
-      defaultValue: prop.defaultValue,
+      defaultValue: defaultValue,
       className: className,
       isList: false,
       isNullable: isPropertyNullable,
     );
+
+    final schemaDefaultValue = generateSchemaDefaultValue(typeName, defaultValue);
 
     if (allEnumListNames.contains(typeName)) {
       typeName = 'List<$typeName>';
@@ -1099,7 +1176,7 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
     final includeIfNullString = generateIncludeIfNullString();
 
     final jsonKeyContent =
-        "@JsonKey(name: '${_validatePropertyKey(propertyKey)}'$includeIfNullString${unknownEnumValue.jsonKey})\n";
+        "@JsonKey(name: '${_validatePropertyKey(propertyKey)}'$includeIfNullString${unknownEnumValue.jsonKey}$schemaDefaultValue)\n";
 
     final deprecatedContent = refSchema?.deprecated == true ? kDeprecatedAnnotation : '';
 
@@ -1303,10 +1380,16 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
 
     final includeIfNullString = generateIncludeIfNullString();
     final validatedPropertyKey = _validatePropertyKey(propertyKey);
+    final schemaDefaultValue = generateSchemaDefaultValue('List<$typeName>', prop.defaultValue);
 
     String jsonKeyContent;
     if (unknownEnumValue.jsonKey.isEmpty) {
-      if (options.classesWithNullabeLists.any((element) => RegExp(element).hasMatch(className))) {
+      if (schemaDefaultValue.isNotEmpty) {
+        jsonKeyContent =
+            "@JsonKey(name: '$validatedPropertyKey'$includeIfNullString$schemaDefaultValue)\n";
+      } else if (options.classesWithNullabeLists.any(
+        (element) => RegExp(element).hasMatch(className),
+      )) {
         jsonKeyContent = "@JsonKey(name: '$validatedPropertyKey'$includeIfNullString)\n";
       } else {
         jsonKeyContent =
@@ -1397,8 +1480,12 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
     jsonKeyContent += unknownEnumValue.jsonKey;
     jsonKeyContent += dateToJsonValue;
 
+    final schemaDefaultValue = generateSchemaDefaultValue(typeName, prop.defaultValue);
+
     if ((prop.type == 'bool' || prop.type == 'boolean') && prop.defaultValue != null) {
       jsonKeyContent += ', defaultValue: ${prop.defaultValue})\n';
+    } else if (schemaDefaultValue.isNotEmpty) {
+      jsonKeyContent += '$schemaDefaultValue)\n';
     } else if (defaultValues.any((DefaultValueMap element) => element.typeName == typeName)) {
       final defaultValue = defaultValues.firstWhere(
         (DefaultValueMap element) => element.typeName == typeName,
@@ -1542,6 +1629,13 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
 
       propertyNames.add(propertyName);
 
+      final docComment = generateDocComment(prop.description);
+
+      if (docComment.isNotEmpty) {
+        // Without its last '\n': results.join('\n') puts the field below it.
+        results.add(docComment.trimRight());
+      }
+
       final inlineUnionTypeName = getInlineUnionTypeName(
         className: className,
         propertyKey: propertyKey,
@@ -1587,6 +1681,7 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
             propertyName: propertyName,
             basicTypesMap: basicTypesMap,
             requiredProperties: requiredProperties,
+            allClasses: allClasses,
           ),
         );
       } else if (prop.anyOf.isNotEmpty) {
@@ -1810,11 +1905,16 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
 
     final validatedClassName = '${getValidatedClassName(className)}${options.modelPostfix}';
 
-    final copyWithMethod = generateCopyWithContent(generatedProperties, validatedClassName);
+    // copyWith, == and hashCode find the fields with regular expressions.
+    // Doc comments and default values are free text from the spec and must
+    // not be matched.
+    final fields = _removeFreeText(generatedProperties);
 
-    final getHashContent = generateGetHashContent(generatedProperties, validatedClassName, options);
+    final copyWithMethod = generateCopyWithContent(fields, validatedClassName);
 
-    final equalsOverride = generateEqualsOverride(generatedProperties, validatedClassName, options);
+    final getHashContent = generateGetHashContent(fields, validatedClassName, options);
+
+    final equalsOverride = generateEqualsOverride(fields, validatedClassName, options);
 
     final toStringOverride = options.overrideToString
         ? '''
@@ -1837,9 +1937,11 @@ String toString() => jsonEncode(this);
 
     final unionInterfaces = generateUnionInterfaces(schema: schema, allClasses: allClasses);
 
+    final docComment = generateDocComment(schema.description);
+
     final generatedClass =
         '''
-@JsonSerializable(explicitToJson: true $createToJson)
+$docComment@JsonSerializable(explicitToJson: true $createToJson)
 class $validatedClassName$unionInterfaces{
 \tconst $validatedClassName($generatedConstructorProperties);\n
 \t$fromJson\n
@@ -1857,6 +1959,14 @@ $copyWithMethod
 ''';
 
     return generatedClass;
+  }
+
+  // A field is never on the same line as its @JsonKey.
+  String _removeFreeText(String generatedProperties) {
+    return generatedProperties
+        .split('\n')
+        .where((line) => !line.startsWith('///') && !line.contains('@JsonKey('))
+        .join('\n');
   }
 
   String generatedFromJson(SwaggerSchema schema, String validatedClassName) {

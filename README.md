@@ -100,6 +100,8 @@ targets:
 | `generate_first_succeed_response` | `true` | `false` | If request has multiple success responses, first one will be generated. Otherwice - `dynamic` |
 | `multipart_file_type` | `List<int>` | `false` | Type if input parameter of Multipart request |
 | `scalars` | `-` | `{}` | A map of custom types that are used for string properties with a given [format](https://swagger.io/docs/specification/data-models/data-types/#format). See example [here](#overriden-formats-implementation) |
+| `generate_doc_comments` | `false` | `false` | If option is true, the `description` of schemas, properties and enums is written as `///` doc comments. See [Doc comments](#doc-comments). |
+| `use_schema_default_values` | `false` | `false` | If option is true, the `default` of model properties is used for strings, numbers, enums and arrays too, not only for booleans. See [Schema default values](#schema-default-values). |
 
 
 
@@ -138,6 +140,39 @@ targets:
           include_paths:
             - '\/popular\/cars'
 ```
+
+### **Schema default values**
+
+Without this option the `default` of a model property is used only for booleans, and for enums when the value is unknown. With `use_schema_default_values: true` the other types use it too:
+
+```yaml
+Owner:
+  type: object
+  properties:
+    nickname: {type: string, default: anon}
+    score: {type: number, default: 1}
+    tags: {type: array, items: {type: string}, default: [a, b]}
+    color: {$ref: '#/components/schemas/Color'} # Color has default: red
+```
+
+```dart
+@JsonKey(name: 'nickname', defaultValue: 'anon')
+final String? nickname;
+@JsonKey(name: 'score', defaultValue: 1.0)
+final double? score;
+@JsonKey(name: 'tags', defaultValue: <String>['a', 'b'])
+final List<String>? tags;
+@JsonKey(name: 'color', toJson: colorNullableToJson, fromJson: colorColorNullableFromJson, )
+final enums.Color? color;
+static enums.Color? colorColorNullableFromJson(Object? value) => value == null ? enums.Color.red : colorNullableFromJson(value, enums.Color.red);
+```
+
+- The default is used when the key is missing or `null`, as json_serializable does for every `defaultValue`. A value in the JSON always wins. The constructor does not get the default, the same as for booleans.
+- Strings, integers, numbers (an integer default of a `number` is written as `1.0`), booleans and arrays of these get `defaultValue`. An empty array default (`[]`) works for any item type.
+- Enums keep their `fromJson`, which already turns unknown values into the default. With the option it returns the default for a missing value as well. Enum arrays already used their default for a missing value and are not changed.
+- A `$ref` or `allOf: [$ref]` property without its own `default` takes the `default` of the referenced schema. A `default` written next to the `$ref` or on the `allOf` wrapper wins.
+- The `default` of the spec wins over `default_values_map`, and for arrays over the empty list and over `classes_with_nullabe_lists`. `default_values_map` still applies to fields without a `default`.
+- A `default` is ignored for `DateTime` fields (`format: date` / `date-time`) and `scalars` types, because json_serializable needs a constant; for objects and maps; for a `$ref` to an array schema; for `anyOf` / `oneOf` properties; and when its JSON type does not fit the field (`default: "18"` on an `integer`).
 
 ### **Overriden Models Implementation**
 
@@ -324,5 +359,105 @@ Union types work the same way with `http_client: dio`. Dio specific behaviour:
 
 - A response whose union can be a non-object value (`oneOf: [string, integer]`) is built from the JSON as Dio decoded it, so the JSON text `"42"` gives the string `42`, not the number. A body sent without a JSON content type is still decoded as JSON first when it is valid JSON.
 - Path and query parameters typed as a union without a `discriminator` are sent as their raw JSON value: `Identifier.fromString('a b')` becomes `a%20b` in the path, not the JSON text `"a b"`.
+
+### **Doc comments**
+
+With `generate_doc_comments: true` the `description` texts of the spec become Dart doc comments:
+
+```yaml
+Owner:
+  type: object
+  description: A person who owns animals.
+  properties:
+    id: {type: string, description: Server generated id.}
+```
+
+```dart
+/// A person who owns animals.
+@JsonSerializable(explicitToJson: true)
+class Owner {
+  ...
+  /// Server generated id.
+  @JsonKey(name: 'id')
+  final String? id;
+```
+
+- Model classes, enums and typedefs (array and `anyOf` schemas) get the description of their schema. Classes and enums generated from an inline schema (`Owner$Address`, `OwnerStatus`, `Rows$Item`) get the description of that inline schema, so a property described inline documents both the field and its class or enum.
+- Fields get the description of the property. For a `$ref` it is the description written next to the `$ref` or next to an `allOf` wrapper, for an array the description of the array. The description of the referenced schema is not repeated on the field: it is on the class or enum already.
+- Union classes get the description first, then the comment they always have.
+- Every line of the text gets its own `///`, empty lines inside the text become `///`, trailing spaces and blank lines at the start and end are removed. The text is not changed otherwise, so Markdown shows in the IDE.
+- Service methods are documented as before, with or without the option. Enums generated for request parameters get no doc comment.
+
+### **Parameter serialization (`style`, `explode`, `collectionFormat`) and cookies**
+
+Both clients follow OpenAPI 3 `style` / `explode` and Swagger 2 `collectionFormat` of query, path and header parameters, and send `in: cookie` parameters.
+
+```dart
+// ids: style: form, explode: false; filter: style: deepObject; session: in: cookie
+await api.itemsGet(ids: [1, 2, 3], filter: Filter(color: 'red', size: 5), session: 'abc123');
+// Chopper: /items?ids=1%2C2%2C3&filter%5Bcolor%5D=red&filter%5Bsize%5D=5  Cookie: session=abc123
+// Dio:     /items?ids=1,2,3&filter%5Bcolor%5D=red&filter%5Bsize%5D=5      Cookie: session=abc123
+```
+
+What changes for a spec that was generated before:
+
+- Parameters for which the spec states nothing are generated as before, with two exceptions: path arrays and header arrays are always written comma separated now, and cookie parameters, which were left out, are method parameters now.
+- For arrays and primitives, stating a default (`collectionFormat: multi`, `style: form` with `explode: true`, `style: simple`) generates the same code as stating nothing. For objects, a stated `style` or `explode` switches to the serialization described here.
+
+**Query arrays**, `ids = [1, 2, 3]`:
+
+| Spec | Chopper | Dio |
+| --- | --- | --- |
+| `style: form` with `explode: false` (or `explode: false` alone), `collectionFormat: csv` | `ids=1%2C2%2C3` | `ids=1,2,3` |
+| `style: spaceDelimited`, `collectionFormat: ssv` | `ids=1%202%203` | `ids=1%202%203` |
+| `style: pipeDelimited`, `collectionFormat: pipes` | `ids=1%7C2%7C3` | `ids=1%7C2%7C3` |
+| `collectionFormat: tsv` | `ids=1%092%093` | `ids=1%092%093` |
+| `collectionFormat: multi`, `explode: true`, or nothing stated | `ids=1&ids=2&ids=3`, as before | `ids=1&ids=2&ids=3`, as before |
+
+Nothing stated keeps repeated keys also in Swagger 2, whose formal default is `csv`, so that requests of existing clients do not change.
+
+**Query objects** (a `$ref` to an object schema, or an object schema written inline), when `style` or `explode` is stated:
+
+- `style: deepObject`: one key per property, `filter[color]=red&filter[size]=5` (the brackets are percent-encoded on the wire). Nested objects become `filter[a][b]=1`, arrays repeated keys.
+- `style: form` with `explode: true` (its default): the properties are top-level keys, `limit=10&offset=20`.
+- `explode: false`, `spaceDelimited` or `pipeDelimited`: keys and values in one value, joined with the delimiter of the style, `page=limit,10,offset,20` (Chopper encodes the commas, `page=limit%2C10%2Coffset%2C20`).
+
+Null values, null list items and null object properties are left out. With `include_null_query_vars: true` query parameters send them as empty values instead, like all other query parameters: a null list as `ids=`, `[1, null, 3]` as `1,,3`, a null `deepObject` as `filter=`.
+
+**Path parameters**:
+
+- Arrays are written in `simple` style, `/items/3,4,5`, also when the spec states nothing (`simple` is the default). Before, both clients sent the text of the Dart list (`[3, 4, 5]`), which no server reads as an array. Swagger 2 `ssv`, `tsv` and `pipes` write their delimiter percent-encoded (`3%7C4%7C5`).
+- `style: label`: `.5`, `.3,4,5`, with `explode: true` `.3.4.5`.
+- `style: matrix`: `;id=5`, `;id=3,4,5`, with `explode: true` `;id=3;id=4;id=5`.
+- Objects with a stated `style` or `explode`: `R,100,G,200`, with `explode: true` `R=100,G=200` (`.R=100.G=200` for `label`, `;R=100;G=200` for `matrix`).
+
+Every item is percent-encoded with `Uri.encodeComponent` (`['a,b', 'c d']` becomes `a%2Cb,c%20d`). An empty array writes nothing (`;id` with `matrix`); Dio then drops the empty path segment (`/items//x` is sent as `/items/x`), as it does for an empty string. Primitives in `simple` style are sent as before.
+
+**Header parameters**: arrays are joined with `,` (Swagger 2: the delimiter of `collectionFormat`), `X-Ids: 1,2,3`, also when the spec states nothing. Before, the generated code for header arrays either did not compile (an `Iterable<String>?` was passed to a `String?` parameter) or sent the text of the Dart list. Objects with a stated `style` or `explode` are sent as `R,100,G,200`, with `explode: true` as `R=100,G=200`. Items are not escaped, so an item that contains the delimiter can not be told from two items. Other headers are sent as before.
+
+**Cookie parameters** are method parameters like the others (`required` when the spec says so, also with `ignore_headers: true`). All cookies that are not null are sent in one `Cookie` header, `Cookie: session=abc123; theme=dark`.
+
+- Only characters a cookie value can not carry are percent-encoded (space, `"`, `,`, `;`, `\`, control and non-ASCII characters), and `%` itself: `a b;c` becomes `a%20b%3Bc`, base64 text like `abc+/=` is sent unchanged.
+- Arrays and objects are written comma separated (`3,4,5`, `R,100,G,200`), also with `explode: true`, which a `Cookie` header can not express.
+- An existing `Cookie` header is merged: its pairs are kept, except those with the name of a sent cookie, and the generated cookies come last (`a=1; session=old` and `session: 'new'` give `a=1; session=new`). With Chopper the existing header is a `Cookie` header parameter of the operation (from the spec or `additional_headers`). With Dio it is the `Cookie` header (name compared case-insensitively) of the client's `BaseOptions.headers`, of the per-call `options.headers` and of a `Cookie` header parameter, the last one that has a value.
+- Interceptors run after the generated method, in both clients: a `Cookie` header set by an interceptor replaces the generated one, unless the interceptor merges the two itself.
+
+Differences between the clients:
+
+- Chopper percent-encodes a query value as a whole, delimiter included: `ids=1%2C2%2C3`, `tags=a%2Cb%2Cc%20d`. A server can not tell an item that contains the delimiter from two items. Dio writes the comma literally and encodes each item: `tags=a%2Cb,c+d`.
+- Dio writes a space in a query value as `+`, Chopper as `%20`.
+- With Chopper the conversions happen in the public method: the private method gets the final `String` for joined query, path and header values, one `@QueryMap()` parameter for all `deepObject` and exploded `form` objects, and one `@Header('Cookie')` parameter for all cookies (named `queryMap` and `cookie`, with a `$` suffix when a spec parameter already has that name). A property of an exploded `form` object replaces a query parameter of the same name.
+
+An object schema written inline is typed `Map<String, dynamic>` (it was `Object`) when the parameter is serialized this way or is a cookie. A `$ref` keeps its model class, and models are sent through their `toJson()`. A model without `toJson()` (see `generate_to_json_for`) is sent as its `toString()`.
+
+Not supported:
+
+- `allowReserved`, and parameters described with `content` instead of `schema`.
+- `collectionFormat` of Swagger 2 `formData` parameters and of nested `items`.
+- `deepObject` for arrays (repeated keys, as before). Nesting inside `deepObject` is not defined by OpenAPI.
+- `spaceDelimited` / `pipeDelimited` with `explode: true`, which OpenAPI does not define: sent as before (repeated keys for arrays).
+- A query parameter with a `style` that is not a query style is sent as before. Path and header parameters fall back to `simple`.
+- Exploded arrays and objects in cookies (sent comma separated).
+- No model class is generated for an object schema written inline in a parameter.
 
 Check the [examples](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/tree/master/example) to see how to use it in details.

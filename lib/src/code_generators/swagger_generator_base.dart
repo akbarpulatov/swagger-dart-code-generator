@@ -59,6 +59,23 @@ abstract class SwaggerGeneratorBase {
     return result.replaceFirst(options.cutFromModelNames, '').replaceAll('\$\$', '\$');
   }
 
+  /// [description] as `///` lines, ready to put above a declaration. Empty
+  /// when `generate_doc_comments` is off or there is no description.
+  String generateDocComment(String description) {
+    final text = description.trim();
+
+    if (!options.generateDocComments || text.isEmpty) {
+      return '';
+    }
+
+    // Only a line break ends a `///` comment, so giving every line its own
+    // `///` is all it takes to keep the text inside the comment.
+    final lines = text.split(RegExp(r'\r\n|\r|\n'));
+    final docLines = lines.map((line) => '/// $line'.trimRight());
+
+    return '${docLines.join('\n')}\n';
+  }
+
   String generateEnumName(String className, String enumName) {
     return getValidatedClassName('${className.capitalize}_$enumName');
   }

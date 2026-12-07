@@ -8,6 +8,9 @@ class EnumModel {
   final bool isInteger;
   final List<String> enumNames;
 
+  /// `///` lines written above the enum, can be empty.
+  final String docComment;
+
   static const String defaultEnumFieldName = 'value_';
 
   const EnumModel({
@@ -15,6 +18,7 @@ class EnumModel {
     required this.values,
     required this.isInteger,
     required this.enumNames,
+    this.docComment = '',
   });
 
   @override
@@ -54,7 +58,7 @@ class EnumModel {
     }
 
     return '''
-enum $name {
+${docComment}enum $name {
 @JsonValue(null)
 swaggerGeneratedUnknown(null),
 
