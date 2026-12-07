@@ -67,6 +67,23 @@ the matching control is disabled and marked "set in YAML". `input_folder`,
 `output_folder` and `input_urls` only mean something to the builder and are
 ignored.
 
+### When the generator gets a new option
+
+Nothing has to change here for the option to work in "More options": the
+known keys are read from `GeneratorOptions.toJson()`, and a value is checked
+against the type of the option's default (`bool`, `String`, list or map).
+Edit this package only in these cases:
+
+- The default is `null` or a number, or the items of a list / the fields of
+  a map should be checked too: add the key to the tables in
+  `lib/src/options.dart` (`_booleanOptions`, `_stringOptions`,
+  `_stringListOptions`, `_mapListOptions`).
+- The option should get a control in the form: add the markup to
+  `web/index.html` (ids `opt-<key>`, `mark-<key>`, `hint-<key>`, like the
+  existing ones) and one entry to `formOptions` in `lib/src/options.dart`.
+- The option changes which packages the generated code imports: update
+  `lib/src/dependency_note.dart`.
+
 ## Limits
 
 - One spec at a time. `input_urls` is not supported (the page does not
