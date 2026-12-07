@@ -1255,7 +1255,11 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
                 ..name = kBody
                 ..named = true
                 ..required = true
-                ..type = Reference(getValidatedClassName(requestBody.content!.schema!.ref.getRef()))
+                ..type = Reference(
+                  getValidatedClassName(
+                    requestBody.content!.schema!.ref.getRef(),
+                  ).withPostfix(modelPostfix),
+                )
                 ..named = true
                 ..annotations.add(refer(kPart.pascalCase).call([])),
             ),
