@@ -348,6 +348,88 @@ void main() {
     });
   });
 
+  group('References to a schema that only wraps an enum with allOf', () {
+    final result = generateModels(
+      openApiSchemas('''
+{
+  "StatusEnum": { "type": "string", "enum": ["active", "closed"] },
+  "Status": { "allOf": [{ "\$ref": "#/components/schemas/StatusEnum" }] },
+  "Kind": {
+    "description": "Kind of the order.",
+    "allOf": [{ "\$ref": "#/components/schemas/StatusEnum" }]
+  },
+  "MaybeStatus": {
+    "nullable": true,
+    "allOf": [{ "\$ref": "#/components/schemas/StatusEnum" }]
+  },
+  "Tag": { "type": "object", "properties": { "label": { "type": "string" } } },
+  "TagWrapper": { "allOf": [{ "\$ref": "#/components/schemas/Tag" }] },
+  "Order": {
+    "type": "object",
+    "required": ["status", "maybe"],
+    "properties": {
+      "status": { "\$ref": "#/components/schemas/Status" },
+      "kind": { "\$ref": "#/components/schemas/Kind" },
+      "maybe": { "\$ref": "#/components/schemas/MaybeStatus" },
+      "history": { "type": "array", "items": { "\$ref": "#/components/schemas/Status" } },
+      "direct": { "allOf": [{ "\$ref": "#/components/schemas/Status" }] },
+      "tag": { "\$ref": "#/components/schemas/TagWrapper" }
+    }
+  }
+}
+'''),
+    );
+
+    test('Should type a reference with the enum', () {
+      expect(
+        result,
+        containsCode(
+          "@JsonKey(name: 'status', toJson: statusEnumToJson, fromJson: statusEnumFromJson, ) "
+          'final enums.StatusEnum status;',
+        ),
+      );
+    });
+
+    test('Should type a reference to a described wrapper with the enum', () {
+      expect(result, containsCode('final enums.StatusEnum? kind;'));
+    });
+
+    test('Should read a reference to a nullable wrapper as nullable', () {
+      expect(
+        result,
+        containsCode(
+          'toJson: statusEnumNullableToJson, fromJson: statusEnumNullableFromJson, ) '
+          'final enums.StatusEnum? maybe;',
+        ),
+      );
+    });
+
+    test('Should type a list of references with the enum', () {
+      expect(
+        result,
+        containsCode(
+          "@JsonKey(name: 'history', toJson: statusEnumListToJson, fromJson: statusEnumListFromJson, ) "
+          'final List<enums.StatusEnum>? history;',
+        ),
+      );
+    });
+
+    test('Should type an allOf reference with the enum', () {
+      expect(result, containsCode('final enums.StatusEnum? direct;'));
+    });
+
+    test('Should keep the class of the wrapper', () {
+      expect(result, containsCode('class Status{ const Status();'));
+    });
+
+    test(
+      'Should type a reference to a wrapper of a model with the wrapper',
+      () {
+        expect(result, containsCode('final TagWrapper? tag;'));
+      },
+    );
+  });
+
   group('Properties with an original reference', () {
     // A model without a `required` list, every property is optional.
     final result = generateModels(
@@ -390,15 +472,9 @@ void main() {
       );
     });
 
-    test(
-      'Should make an optional property nullable',
-      () {
-        expect(result, containsCode("@JsonKey(name: 'tag') final Tag? tag;"));
-      },
-      skip:
-          'bug: a property with only `originalRef` is not nullable when its '
-          'model has no `required` list',
-    );
+    test('Should make an optional property nullable', () {
+      expect(result, containsCode("@JsonKey(name: 'tag') final Tag? tag;"));
+    });
   });
 
   group('References to list schemas', () {
@@ -421,11 +497,9 @@ void main() {
   });
 
   group('Properties of type enum', () {
-    test(
-      'Should type a property declared with type enum with its enum',
-      () {
-        final result = generateModels(
-          openApiSchemas('''
+    test('Should type a property declared with type enum with its enum', () {
+      final result = generateModels(
+        openApiSchemas('''
 {
   "Pet": {
     "type": "object",
@@ -433,13 +507,32 @@ void main() {
   }
 }
 '''),
-        );
+      );
 
-        expect(result, containsCode('final enums.PetKind? kind;'));
-      },
-      skip:
-          'bug: a property with `type: "enum"` makes the models generator throw a RangeError',
-    );
+      expect(result, containsCode('final enums.PetKind? kind;'));
+    });
+
+    test('Should read a required property of type enum with its enum', () {
+      final result = generateModels(
+        openApiSchemas('''
+{
+  "Pet": {
+    "type": "object",
+    "required": ["kind"],
+    "properties": { "kind": { "type": "enum", "enum": ["cat", "dog"] } }
+  }
+}
+'''),
+      );
+
+      expect(
+        result,
+        containsCode(
+          "@JsonKey(name: 'kind', toJson: petKindToJson, fromJson: petKindFromJson, ) "
+          'final enums.PetKind kind;',
+        ),
+      );
+    });
   });
 
   group('Property names', () {

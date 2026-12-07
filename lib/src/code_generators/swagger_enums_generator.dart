@@ -381,10 +381,8 @@ ${allEnums.map((e) => e.toString()).join('\n')}
           properties.addAll(allOfModelInside?.properties ?? {});
         }
 
-        if (allOfModel?.allOf.isNotEmpty == true) {
-          final allOfInside = allOfModel?.allOf.first;
-
-          properties.addAll(allOfInside?.properties ?? {});
+        for (final allOfInside in allOfModel?.allOf ?? <SwaggerSchema>[]) {
+          properties.addAll(allOfInside.properties);
         }
 
         final allOfModelProperties = allOfModel?.properties ?? {};

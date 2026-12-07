@@ -297,33 +297,17 @@ void main() {
       expect(models, containsCode('final List<String> idList;'));
     });
 
-    test(
-      'Should not add the postfix to a primitive wrapped in a schema',
-      () {
-        expect(models, containsCode('final String wrappedId;'));
-      },
-      skip: 'bug: model_postfix turns a schema-wrapped String into `StringDto`',
-    );
+    test('Should not add the postfix to a primitive wrapped in a schema', () {
+      expect(models, containsCode('final String wrappedId;'));
+    });
 
-    test(
-      'Should add the postfix to the item class of a list alias',
-      () {
-        expect(models, containsCode(r'typedef Rows = List<Rows$ItemDto>;'));
-      },
-      skip:
-          r'bug: with model_postfix the list alias points to `Rows$Item` '
-          r'but the class is generated as `Rows$ItemDto`',
-    );
+    test('Should add the postfix to the item class of a list alias', () {
+      expect(models, containsCode(r'typedef Rows = List<Rows$ItemDto>;'));
+    });
 
-    test(
-      'Should add the postfix to properties with an original reference',
-      () {
-        expect(models, containsCode('final TagDto? legacy;'));
-      },
-      skip:
-          'bug: model_postfix is not added to the type of a property that '
-          'only has `originalRef`',
-    );
+    test('Should add the postfix to properties with an original reference', () {
+      expect(models, containsCode('final TagDto? legacy;'));
+    });
   });
 
   group('include_if_null', () {
@@ -371,18 +355,19 @@ void main() {
       },
     );
 
-    test(
-      'Should convert a list of references to a scalar schema',
-      () {
-        expect(
-          models,
-          containsCode(r"@_$UuidJsonConverter() @JsonKey(name: 'owners'"),
-        );
-      },
-      skip:
-          'bug: a list of references to a scalar schema gets the scalar type '
-          'but no JSON converter',
-    );
+    test('Should convert a list of references to a scalar schema', () {
+      expect(
+        models,
+        containsCode(r"@_$UuidJsonConverter() @JsonKey(name: 'owners'"),
+      );
+    });
+
+    test('Should not convert a list of references to a model', () {
+      expect(
+        models,
+        isNot(containsCode(r"@_$UuidJsonConverter() @JsonKey(name: 'tags'")),
+      );
+    });
 
     test('Should keep the primitive type without the scalar option', () {
       expect(

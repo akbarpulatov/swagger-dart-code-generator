@@ -144,7 +144,7 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           allClasses,
         );
 
-        return '${docComment}typedef $className = List<$itemClassName>; $resultClass';
+        return '${docComment}typedef $className = List<$itemClassName${options.modelPostfix}>; $resultClass';
       }
 
       return '${docComment}typedef $className = List<Object>;';
@@ -176,6 +176,11 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           final neededClass = classes[element.ref.getUnformattedRef()];
           properties.addAll(neededClass?.properties ?? {});
         }
+      }
+
+      // The class also gets the properties its parent inherits with allOf.
+      for (final entry in getModelProperties(schema, classes, classes).entries) {
+        properties.putIfAbsent(entry.key, () => entry.value);
       }
 
       final shouldUseItemsProperties = schema.items?.properties.isNotEmpty == true;
@@ -740,7 +745,7 @@ class $className implements json.JsonConverter<${value.type}, dynamic> {
     var typeName = '';
 
     if (prop.hasOriginalRef) {
-      typeName = getValidatedClassName(prop.originalRef);
+      typeName = '${getValidatedClassName(prop.originalRef)}${options.modelPostfix}';
     }
 
     if (typeName.isEmpty) {
@@ -768,11 +773,7 @@ class $className implements json.JsonConverter<${value.type}, dynamic> {
       typeName = typeName.makeNullable();
     }
 
-    if (requiredProperties.isNotEmpty && !requiredProperties.contains(propertyKey)) {
-      typeName = typeName.makeNullable();
-    }
-
-    if (requiredProperties.isNotEmpty && !requiredProperties.contains(propertyKey)) {
+    if (!requiredProperties.contains(propertyKey)) {
       typeName = typeName.makeNullable();
     }
 
@@ -967,7 +968,7 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
     if (allEnumsNamesWithoutPrefix.contains(typeName)) {
       typeName = 'enums.$typeName';
-    } else {
+    } else if (!basicTypesMap.containsKey(parameterName)) {
       typeName += options.modelPostfix;
     }
 
@@ -1194,13 +1195,14 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required Map<String, SwaggerSchema> allClasses,
   }) {
     final allOf = prop.allOf;
+    final refSchema = allClasses[getValidatedClassName(allOf.first.ref.getUnformattedRef())];
     String typeName;
 
     if (allOf.where((element) => element.ref.isNotEmpty || element.properties.isNotEmpty).length >
         1) {
       typeName = kDynamic;
     } else if (allOf.first.ref.isNotEmpty) {
-      var className = allOf.first.ref.getRef();
+      var className = _getWrappedEnumName(refSchema, allEnumNames) ?? allOf.first.ref.getRef();
 
       if (allEnumNames.contains(className)) {
         className = 'enums.$className';
@@ -1219,7 +1221,6 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
     final includeIfNullString = generateIncludeIfNullString();
 
-    final refSchema = allClasses[getValidatedClassName(allOf.first.ref.getUnformattedRef())];
     final defaultValue = getPropertyDefaultValue(prop, refSchema);
 
     final unknownEnumValue = generateEnumValue(
@@ -1247,6 +1248,24 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     }
 
     return '\t$jsonKeyContent$deprecatedContent\tfinal $typeName $propertyName;${unknownEnumValue.fromJson}';
+  }
+
+  /// The enum that [schema] only wraps, as in `{allOf: [{$ref: StatusEnum}]}`,
+  /// or null. Such a schema is generated as an empty class, so references to
+  /// it are typed with the enum instead.
+  String? _getWrappedEnumName(SwaggerSchema? schema, List<String> allEnumNames) {
+    if (schema == null ||
+        schema.allOf.length != 1 ||
+        schema.type.isNotEmpty ||
+        schema.properties.isNotEmpty ||
+        schema.anyOf.isNotEmpty ||
+        schema.isEnum) {
+      return null;
+    }
+
+    final enumName = getValidatedClassName(schema.allOf.first.ref.getRef());
+
+    return allEnumNames.contains(enumName) ? enumName : null;
   }
 
   String generatePropertyContentByRef(
@@ -1280,6 +1299,8 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
       typeName = getValidatedClassName(typeName);
     }
+
+    typeName = _getWrappedEnumName(refSchema, allEnumNames) ?? typeName;
 
     if (allEnumNames.contains(typeName)) {
       typeName = 'enums.$typeName';
@@ -1372,9 +1393,8 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required List<String> requiredProperties,
     required bool isDeprecated,
   }) {
-    final enumName = getValidatedClassName(generateEnumName(className, key));
-
-    allEnumNames.add(enumName);
+    final enumName = 'enums.${getValidatedClassName(generateEnumName(className, propertyKey))}';
+    final isPropertyNullable = isNullable(className, requiredProperties, propertyKey, prop);
 
     final unknownEnumValue = generateEnumValue(
       allEnumNames: allEnumNames,
@@ -1383,22 +1403,17 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
       typeName: enumName,
       defaultValue: prop.defaultValue,
       isList: false,
-      isNullable: isNullable(className, requiredProperties, propertyKey, prop),
+      isNullable: isPropertyNullable,
     );
 
     final includeIfNullString = generateIncludeIfNullString();
 
-    var enumPropertyName = className.capitalize + key.capitalize;
-
-    if ((prop.shouldBeNullable || options.nullableModels.contains(className)) &&
-        !requiredProperties.contains(propertyKey)) {
-      enumPropertyName = enumPropertyName.makeNullable();
-    }
+    final typeName = isPropertyNullable ? enumName.makeNullable() : enumName;
 
     return '''
-  @JsonKey(${unknownEnumValue.jsonKey.substring(2)}$includeIfNullString)
+  @JsonKey(name: '${_validatePropertyKey(propertyKey)}'$includeIfNullString${unknownEnumValue.jsonKey})
   ${isDeprecated ? kDeprecatedAnnotation : ''}
-  final $enumPropertyName ${generateFieldName(key)};
+  final $typeName ${generateFieldName(key)};
 
   ${unknownEnumValue.fromJson}''';
   }
@@ -1428,7 +1443,9 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
       if (typeName.isEmpty) {
         if (items.hasRef) {
-          typeName = items.ref.split('/').last;
+          final refName = items.ref.split('/').last;
+          final refSchema = allClasses[getValidatedClassName(refName)];
+          typeName = _getWrappedEnumName(refSchema, allEnumNames) ?? refName;
 
           if (!allEnumListNames.contains(typeName) &&
               !allEnumNames.contains(typeName) &&
@@ -1498,9 +1515,17 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required Map<String, SwaggerSchema> allClasses,
     required bool isDeprecated,
   }) {
-    final jsonConverterAnnotation = prop.items == null
+    var itemsSchema = prop.items;
+
+    // The items are typed with the scalar of the schema they refer to, so
+    // they need its converter too.
+    if (itemsSchema != null && itemsSchema.hasRef) {
+      itemsSchema = allClasses[getValidatedClassName(itemsSchema.ref.getUnformattedRef())];
+    }
+
+    final jsonConverterAnnotation = itemsSchema == null
         ? ''
-        : generatePropertyJsonConverterAnnotation(prop.items!);
+        : generatePropertyJsonConverterAnnotation(itemsSchema);
     final typeName = _generateListPropertyTypeName(
       allEnumListNames: allEnumListNames,
       allEnumNames: allEnumNames,

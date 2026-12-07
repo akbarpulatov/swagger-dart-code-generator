@@ -270,16 +270,42 @@ void main() {
       expect(puppy, containsCode('final bool bark;'));
     });
 
-    test(
-      'Should generate inner classes inherited from the grandparent',
-      () {
-        // Puppy declares `final Puppy$Owner? owner;`.
-        expect(models, containsCode(r'class Puppy$Owner{'));
+    test('Should generate inner classes inherited from the grandparent', () {
+      // Puppy declares `final Puppy$Owner? owner;`.
+      expect(models, containsCode(r'class Puppy$Owner{'));
+    });
+
+    test('Should keep an own inner class over the grandparent one', () {
+      final result = generateModels(
+        openApiSchemas('''
+{
+  "Pet": {
+    "type": "object",
+    "properties": {
+      "owner": { "type": "object", "properties": { "email": { "type": "string" } } }
+    }
+  },
+  "Dog": { "allOf": [{ "\$ref": "#/components/schemas/Pet" }] },
+  "Kitten": {
+    "allOf": [
+      {
+        "type": "object",
+        "properties": {
+          "owner": { "type": "object", "properties": { "phone": { "type": "string" } } }
+        }
       },
-      skip:
-          'bug: inner classes of a grandparent reached through two allOf '
-          'levels are not generated',
-    );
+      { "\$ref": "#/components/schemas/Dog" }
+    ]
+  }
+}
+'''),
+      );
+
+      expect(
+        modelClass(result, r'Kitten$Owner'),
+        containsCode('final String? phone;'),
+      );
+    });
 
     test('Should merge own properties with the allOf reference', () {
       final named = modelClass(models, 'Named');
