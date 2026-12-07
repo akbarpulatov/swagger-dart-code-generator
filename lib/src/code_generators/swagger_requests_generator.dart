@@ -1997,15 +1997,11 @@ String formatMethodDescription(String desc) {
   final formattedDesc = desc
       .replaceAll(r'\', r'\\')
       .replaceAll("'", "\\'")
-      .replaceAll(r'$', r'\$')
-      .replaceAll('\r', r'\r');
+      .replaceAll(r'$', r'\$');
 
-  // Dart drops the first line of a ''' string when it is blank.
-  final hasBlankFirstLine = formattedDesc.split('\n').first.trim().isEmpty;
-
-  if (formattedDesc.contains('\n') && !hasBlankFirstLine) {
+  if (formattedDesc.contains('\n')) {
     return "'''$formattedDesc'''";
   }
 
-  return "'${formattedDesc.replaceAll('\n', r'\n')}'";
+  return "'${formattedDesc.replaceAll('\r', r'\r')}'";
 }

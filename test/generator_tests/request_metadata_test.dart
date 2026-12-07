@@ -67,10 +67,16 @@ void main() {
       expect(result, contains(r"summary: 'One\rline',"));
     });
 
-    test('Should keep a blank first line of the description', () {
+    test('Should keep line ends of a multiline description as they are', () {
+      final result = _petsService(r'"description": "Lists\r\npets."');
+
+      expect(result, contains("description: '''Lists\r\npets.''',"));
+    });
+
+    test('Should keep a description that starts with a line break', () {
       final result = _petsService(r'"description": "\nLists pets."');
 
-      expect(result, contains(r"description: '\nLists pets.',"));
+      expect(result, contains("description: '''\nLists pets.''',"));
     });
 
     test('Should escape tags in Dio metadata', () {
