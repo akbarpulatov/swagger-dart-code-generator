@@ -19,8 +19,12 @@ extension ParameterExtension on Parameter {
 }
 
 extension ParameterListExtension on List<Parameter> {
-  List<Parameter> distinctParameters() {
-    final allParameterNames = <String>[];
+  /// Renames parameters with duplicate names (or names listed in
+  /// [reservedNames]) by appending `$`.
+  List<Parameter> distinctParameters({
+    Iterable<String> reservedNames = const [],
+  }) {
+    final allParameterNames = <String>[...reservedNames];
     final results = <Parameter>[];
 
     for (var element in this) {

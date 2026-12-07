@@ -42,6 +42,7 @@ class GeneratorOptions {
     this.urlencodedFileType = 'Map<String, String>',
     this.generateFirstSucceedResponse = true,
     this.customAnnotations = const[],
+    this.httpClient = HttpClientType.chopper,
   });
 
   /// Build options from a JSON map.
@@ -86,8 +87,39 @@ class GeneratorOptions {
 
   @JsonKey(defaultValue: <CustomAnnotationMap>[])
   final List<CustomAnnotationMap> customAnnotations;
+
+  /// HTTP client library the generated services are written for.
+  @JsonKey(fromJson: _httpClientTypeFromJson)
+  final HttpClientType httpClient;
+
   /// Convert this options instance to JSON.
   Map<String, dynamic> toJson() => _$GeneratorOptionsToJson(this);
+}
+
+/// HTTP client library the generated services are written for
+/// (`http_client` option).
+enum HttpClientType {
+  /// Abstract Chopper services, implemented by chopper_generator.
+  chopper,
+
+  /// Concrete services that call `Dio.request` directly.
+  dio,
+}
+
+HttpClientType _httpClientTypeFromJson(Object? value) {
+  if (value == null) {
+    return HttpClientType.chopper;
+  }
+
+  return HttpClientType.values.firstWhere(
+    (type) => type.name == value,
+    orElse: () => throw ArgumentError.value(
+      value,
+      'http_client',
+      'Unsupported HTTP client. Supported values are: '
+          '${HttpClientType.values.map((type) => type.name).join(', ')}',
+    ),
+  );
 }
 
 @JsonSerializable(fieldRename: FieldRename.snake)

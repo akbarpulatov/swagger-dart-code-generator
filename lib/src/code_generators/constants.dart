@@ -104,5 +104,11 @@ const kServiceHeader = '''
 // **************************************************************************
   ''';
 
+const kDioServiceHeader = '''
+// **************************************************************************
+// SwaggerDioGenerator
+// **************************************************************************
+  ''';
+
 const kSwaggerMetaData = 'SwaggerMetaData';
 const kSwaggerMetaDataParameter = 'swaggerMetaData';

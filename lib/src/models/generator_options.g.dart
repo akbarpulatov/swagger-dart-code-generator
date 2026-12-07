@@ -125,6 +125,9 @@ GeneratorOptions _$GeneratorOptionsFromJson(Map json) => GeneratorOptions(
           )
           .toList() ??
       [],
+  httpClient: json['http_client'] == null
+      ? HttpClientType.chopper
+      : _httpClientTypeFromJson(json['http_client']),
 );
 
 Map<String, dynamic> _$GeneratorOptionsToJson(
@@ -166,6 +169,12 @@ Map<String, dynamic> _$GeneratorOptionsToJson(
   'custom_return_type': instance.customReturnType,
   'exclude_paths': instance.excludePaths,
   'custom_annotations': instance.customAnnotations,
+  'http_client': _$HttpClientTypeEnumMap[instance.httpClient]!,
+};
+
+const _$HttpClientTypeEnumMap = {
+  HttpClientType.chopper: 'chopper',
+  HttpClientType.dio: 'dio',
 };
 
 DefaultValueMap _$DefaultValueMapFromJson(Map<String, dynamic> json) =>

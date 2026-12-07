@@ -82,6 +82,7 @@ targets:
 | `exclude_paths` | `[]` | `false` | List<String> of Regex If not empty -exclude paths matching reges |
 | `classes_with_nullabe_lists` | [] | `false` | List of regex strings. If class name matches any of regex - list properties will have default value `null`. Otherwise it will be empty list. If you used `use_default_null_for_lists: true`, just set `.*` value for this property and result will be same.  Check [example](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/blob/master/example/build.yaml) for more details |
 | `build_only_models` | `false` | `false` | If option is true, chopper classes will not be generated. |
+| `http_client` | `chopper` | `false` | HTTP client the generated services use: `chopper` or `dio`. Any other value fails the build. See [Dio client](#dio-client). |
 | `separate_models` | `false` | `false` | If option true, generates models into separate file. |
 | `include_if_null` | `null` | `false` | Sets includeIfNull JsonAnnotation feature and sets value for it. If null - not set anything. |
 | `default_values_map` | `[]` | `false` | Contains map of types and theirs default values. See [DefaultValueMap](#default-value-map-for-model-generation). |
@@ -192,5 +193,67 @@ targets:
               method: put
               overridden_value: 'MyPerfectType'
 ```
+
+### **Dio client**
+
+Set `http_client: dio` to generate services for [dio](https://pub.dev/packages/dio) instead of Chopper:
+
+```yaml
+targets:
+  $default:
+    builders:
+      swagger_dart_code_generator:
+        options:
+          input_folder: 'lib/swaggers'
+          output_folder: 'lib/generated_code/'
+          http_client: dio
+```
+
+The generated code uses the following packages in run-time:
+```yaml
+dependencies:
+  collection: ^1.19.1
+  dio: ^5.9.0
+  json_annotation: ^4.9.0
+```
+
+For code generation you need `build_runner`, `json_serializable` and `swagger_dart_code_generator`, as in [Installation](#installation). `chopper`, `chopper_generator` and `http` are not needed, and no `.chopper.dart` file is generated.
+
+Create a service with `create(...)`, or pass your own `Dio` instance to the constructor:
+
+```dart
+import 'package:dio/dio.dart';
+
+// Swagger 2 files provide a default base url (host + basePath).
+// For OpenAPI 3 files pass baseUrl, or your own Dio instance.
+final api = PetService.create(
+  baseUrl: Uri.parse('https://petstore.example.com/v2'),
+  interceptors: [LogInterceptor()],
+);
+
+// Or reuse an existing client (its BaseOptions.baseUrl is used as is).
+final otherApi = PetService(Dio(BaseOptions(baseUrl: 'https://petstore.example.com/v2')));
+
+final Response<Pet> response = await api.petPetIdGet(petId: 1);
+final pet = response.data;
+
+// Every method also accepts a CancelToken and per-call Options.
+final cancelToken = CancelToken();
+await api.petPetIdGet(
+  petId: 1,
+  cancelToken: cancelToken,
+  options: Options(headers: {'X-Request-Id': '42'}),
+);
+```
+
+Differences from the Chopper client:
+
+- Methods return `Future<dio.Response<T>>`. With `custom_return_type: Future` they return `Future<T>` (the decoded `response.data`). Other `custom_return_type` values are not supported.
+- Responses that are not 2xx throw a `DioException`, as Dio does by default. If you relax `validateStatus`, `response.data` is `null` for those responses and the raw payload is kept in `response.extra['rawData']`.
+- Path parameter values are URL-encoded with `Uri.encodeComponent`.
+- `swaggerMetaData` is passed in `Options.extra` (read it in interceptors from `options.extra['swaggerMetaData']`) instead of the Chopper request tag.
+- `cancelToken` and `options` can be passed to every call. The generated method, content type and response type take precedence over `options`. Headers and `extra` are merged with the values from `options`, and generated values win on conflicts. If a spec parameter is already named `cancelToken` or `options`, the added parameter gets a `$` suffix (`cancelToken$`, `options$`).
+- Multipart file parameters accept `List<int>`, a file path (`String`) or a dio `MultipartFile`, depending on `multipart_file_type`.
+- `with_converter: false` is not supported, because responses are decoded with the generated `$CustomJsonDecoder`.
 
 Check the [examples](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/tree/master/example) to see how to use it in details.

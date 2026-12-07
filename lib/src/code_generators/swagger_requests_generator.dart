@@ -2,6 +2,7 @@ import 'package:code_builder/code_builder.dart';
 import 'package:collection/collection.dart';
 import 'package:recase/recase.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/enum_model.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/swagger_dio_requests_helper.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_generator_base.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_models_generator.dart';
 import 'package:swagger_dart_code_generator/src/extensions/parameter_extensions.dart';
@@ -24,13 +25,25 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   SwaggerRequestsGenerator(this._options);
 
+  bool get _isDio => options.httpClient == HttpClientType.dio;
+
+  late final SwaggerDioRequestsHelper _dioHelper = SwaggerDioRequestsHelper(_options);
+
   String generate({
     required SwaggerRoot swaggerRoot,
     required String className,
     required String fileName,
     required List<EnumModel> allEnums,
   }) {
+    if (_isDio) {
+      _dioHelper.validateOptions();
+    }
+
     final service = _generateService(swaggerRoot, allEnums, className, fileName);
+
+    if (_isDio) {
+      return '${service.accept(DartEmitter())}\n${SwaggerDioRequestsHelper.helpers}';
+    }
 
     return service.accept(DartEmitter()).toString();
   }
@@ -42,6 +55,15 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     String fileName,
   ) {
     final allMethodsContent = _getAllMethodsContent(swaggerRoot: swaggerRoot, allEnums: allEnums);
+
+    if (_isDio) {
+      return _dioHelper.buildService(
+        className: className,
+        host: swaggerRoot.host,
+        basePath: swaggerRoot.basePath,
+        methods: allMethodsContent,
+      );
+    }
 
     final chopperClient = getChopperClientContent(
       className,
@@ -180,7 +202,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
         final String returns;
 
-        if (options.customReturnType.isNotEmpty) {
+        if (_isDio) {
+          returns = _dioHelper.returnType(returnTypeName);
+        } else if (options.customReturnType.isNotEmpty) {
           final innerResponseType = returnTypeName.isEmpty ? 'dynamic' : returnTypeName;
 
           returns = '${options.customReturnType}<$innerResponseType>';
@@ -243,6 +267,24 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             ..defaultTo = _getDefaultMetaDataValue(swaggerRequest),
         );
 
+        if (_isDio) {
+          methods.addAll(
+            _getDioMethods(
+              method: method,
+              metaDataParameter: metaDataParameter,
+              allModels: allModels,
+              swaggerRequest: swaggerRequest,
+              swaggerPath: swaggerPath,
+              swaggerRoot: swaggerRoot,
+              requestType: requestType,
+              path: annotationPath,
+              returnTypeName: returnTypeName,
+              isUrlencoded: isUrlencoded,
+            ),
+          );
+          return;
+        }
+
         final privateMethod = _getPrivateMethod(
           (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
         );
@@ -252,6 +294,58 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     });
 
     return methods;
+  }
+
+  /// Public and private method of one operation for `http_client: dio`.
+  List<Method> _getDioMethods({
+    required Method method,
+    required Parameter metaDataParameter,
+    required List<String> allModels,
+    required SwaggerRequest swaggerRequest,
+    required SwaggerPath swaggerPath,
+    required SwaggerRoot swaggerRoot,
+    required String requestType,
+    required String path,
+    required String returnTypeName,
+    required bool isUrlencoded,
+  }) {
+    final parameters = _dioHelper.reserveNames(method.optionalParameters);
+    final extraParameters = _dioHelper.extraParameters(parameters);
+
+    final annotatedPrivateMethod = _getPrivateMethod(
+      method.rebuild(
+        (m) => m.optionalParameters
+          ..clear()
+          ..addAll([...parameters, metaDataParameter]),
+      ),
+    );
+
+    final privateMethod = _dioHelper.buildPrivateMethod(
+      annotatedMethod: annotatedPrivateMethod,
+      extraParameters: extraParameters,
+      requestType: requestType,
+      path: path,
+      returnTypeName: returnTypeName,
+      consumes: swaggerRequest.consumes,
+      formDataFileNames: SwaggerDioRequestsHelper.formDataFileNames(
+        swaggerRequest: swaggerRequest,
+        swaggerPath: swaggerPath,
+        root: swaggerRoot,
+      ),
+      isUrlencoded: isUrlencoded,
+    );
+
+    final publicMethod = _getPublicMethod(
+      method.rebuild(
+        (m) => m.optionalParameters
+          ..clear()
+          ..addAll([...parameters, ...extraParameters]),
+      ),
+      allModels,
+      swaggerRequest.deprecated,
+    );
+
+    return [publicMethod, privateMethod];
   }
 
   List<String> _getAllMethodModels(SwaggerRoot root, SwaggerRequest request, String response) {
