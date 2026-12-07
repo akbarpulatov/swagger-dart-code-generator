@@ -102,6 +102,7 @@ targets:
 | `scalars` | `-` | `{}` | A map of custom types that are used for string properties with a given [format](https://swagger.io/docs/specification/data-models/data-types/#format). See example [here](#overriden-formats-implementation) |
 | `generate_doc_comments` | `false` | `false` | If option is true, the `description` of schemas, properties and enums is written as `///` doc comments. See [Doc comments](#doc-comments). |
 | `use_schema_default_values` | `false` | `false` | If option is true, the `default` of model properties is used for strings, numbers, enums and arrays too, not only for booleans. See [Schema default values](#schema-default-values). |
+| `use_parameter_default_values` | `false` | `false` | If option is true, the `default` of request parameters becomes the default value of the parameters of the generated methods. See [Parameter default values](#parameter-default-values). |
 
 
 
@@ -199,6 +200,36 @@ static enums.Color? colorColorNullableFromJson(Object? value) => value == null ?
 - A `$ref` or `allOf: [$ref]` property without its own `default` takes the `default` of the referenced schema. A `default` written next to the `$ref` or on the `allOf` wrapper wins.
 - The `default` of the spec wins over `default_values_map`, and for arrays over the empty list and over `classes_with_nullabe_lists`. `default_values_map` still applies to fields without a `default`.
 - A `default` is ignored for `DateTime` fields (`format: date` / `date-time`) and `scalars` types, because json_serializable needs a constant; for objects and maps; for a `$ref` to an array schema; for `anyOf` / `oneOf` properties; and when its JSON type does not fit the field (`default: "18"` on an `integer`).
+
+### **Parameter default values**
+
+With `use_parameter_default_values: true` the `default` of a parameter becomes the default value of that parameter of the generated method, for `http_client: chopper` and `dio`:
+
+```yaml
+parameters:
+  - {name: limit, in: query, schema: {type: integer, default: 20}}
+  - {name: sort, in: query, schema: {type: string, default: name}}
+  - {name: mood, in: query, schema: {$ref: '#/components/schemas/Mood'}} # Mood has default: happy
+  - {name: tags, in: query, schema: {type: array, items: {type: string}, default: [a, b]}}
+  - {name: X-Mode, in: header, schema: {type: string, default: fast}}
+```
+
+```dart
+Future<chopper.Response> petsGet({
+  int? limit = 20,
+  String? sort = 'name',
+  enums.Mood? mood = enums.Mood.happy,
+  List<String>? tags = const <String>['a', 'b'],
+  String? xMode = 'fast',
+})
+```
+
+- `petsGet()` sends `?limit=20&sort=name&mood=happy&tags=a&tags=b` and `X-Mode: fast`. Pass another value to send that instead, or pass `null` to leave the parameter out, as before (with `include_null_query_vars: true` a `null` query value is still sent empty).
+- Only the public method gets the defaults (not the private `_petsGet`), and the parameter types do not change.
+- OpenAPI 3 takes the `default` of the parameter `schema`, or of the schema its `$ref` points to. Swagger 2 takes the `default` of the parameter; the `default` of its `items` is the default of one item and is not used.
+- Strings, integers, numbers, booleans, enums (also the enums generated for inline `enum` parameters) and arrays of these get a default. `number` parameters are `num`, so `default: 1` stays `1`.
+- Query, header, cookie and Swagger 2 `formData` parameters get a default. Required parameters do not (a required Dart parameter can not have a default), nor do body parameters and the fields of OpenAPI 3 `multipart/form-data` and `application/x-www-form-urlencoded` request bodies.
+- A `default` is ignored for `DateTime` parameters and objects, and when its JSON type does not fit the parameter (`default: "20"` on an `integer`). A `default_header_values_map` value wins over the `default` of a header.
 
 ### **Overriden Models Implementation**
 

@@ -35,6 +35,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   /// cookie parameters, emitted after the service class.
   final _serializationHelpers = SerializationHelpers();
 
+  /// Spec defaults of parameters, used by the public methods only. Keyed by
+  /// the parameter annotation, like [parameterSerializations].
+  final _parameterDefaults = Expando<Code>('parameterDefault');
+
   final _wrapperUnionTypeNamesCache = Expando<Set<String>>();
 
   /// Names of the classes generated for `oneOf` / `anyOf` schemas without a
@@ -717,7 +721,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     bool isDeprecated, {
     Iterable<String>? arguments,
   }) {
-    final parameters = method.optionalParameters.map((p) => p.copyWith(annotations: []));
+    final parameters = method.optionalParameters.map(
+      (p) => p.copyWith(annotations: [], defaultTo: _parameterDefaultOf(p)),
+    );
 
     return Method(
       (m) => m
@@ -733,6 +739,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           arguments: arguments,
         ),
     );
+  }
+
+  /// The spec default of [p] (`use_parameter_default_values`), `null` when
+  /// it has none.
+  Code? _parameterDefaultOf(Parameter p) {
+    final annotation = p.annotations.firstOrNull;
+
+    return annotation == null ? null : _parameterDefaults[annotation];
   }
 
   /// Value of the public parameter [p] passed to the private method.
@@ -1080,6 +1094,17 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             typeName = 'Map<String, dynamic>';
           }
 
+          final defaultValue = _getParameterDefaultValue(
+            swaggerParameter,
+            typeName,
+            root,
+            allEnums,
+          );
+
+          if (defaultValue != null) {
+            _parameterDefaults[annotation] = defaultValue;
+          }
+
           return Parameter(
             (p) => p
               ..name = swaggerParameter.name.asParameterName()
@@ -1358,6 +1383,61 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     return null;
+  }
+
+  /// The spec `default` of [parameter] as a constant of [typeName], `null`
+  /// when `use_parameter_default_values` is off or there is no such constant.
+  Code? _getParameterDefaultValue(
+    SwaggerRequestParameter parameter,
+    String typeName,
+    SwaggerRoot root,
+    List<EnumModel> allEnums,
+  ) {
+    // Required parameters are left alone: a required Dart parameter can not
+    // have a default. A default_header_values_map value is the default already.
+    if (!options.useParameterDefaultValues ||
+        parameter.isRequired ||
+        parameter.inParameter == kBody ||
+        _getHeaderDefaultValue(parameter) != null) {
+      return null;
+    }
+
+    final schema = parameter.schema;
+    final value =
+        parameter.defaultValue ??
+        schema?.defaultValue ??
+        root.allSchemas[schema?.ref.getUnformattedRef()]?.defaultValue;
+
+    final literal = _defaultLiteral(typeName.replaceAll('?', ''), value, allEnums);
+
+    return literal == null ? null : Code(literal);
+  }
+
+  /// Constant of the type [typeName] for the spec default [value], `null`
+  /// when the value does not fit the type or the type has no constants.
+  String? _defaultLiteral(String typeName, Object? value, List<EnumModel> allEnums) {
+    if (typeName.startsWith('List<') && value is List) {
+      final itemType = typeName.substring(5, typeName.length - 1);
+      final items = value.map((item) => _defaultLiteral(itemType, item, allEnums)).toList();
+
+      return items.contains(null) ? null : 'const <$itemType>[${items.join(', ')}]';
+    }
+
+    // `null` means no default, also for an enum with a `null` member.
+    if (typeName.startsWith('enums.') && value != null) {
+      final enumModel = allEnums.firstWhereOrNull((e) => e.name == typeName.substring(6));
+      final fieldName = enumModel?.fieldName('$value');
+
+      return fieldName == null ? null : '$typeName.$fieldName';
+    }
+
+    return switch (typeName) {
+      'String' when value is String => ParameterSerialization.dartString(value),
+      'int' when value is int => '$value',
+      'num' when value is num => '$value',
+      'bool' when value is bool => '$value',
+      _ => null,
+    };
   }
 
   String _getRequestMethodName({
