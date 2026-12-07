@@ -2,6 +2,7 @@ import 'package:code_builder/code_builder.dart';
 import 'package:collection/collection.dart';
 import 'package:recase/recase.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/enum_model.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/parameter_serialization.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_dio_requests_helper.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_generator_base.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_models_generator.dart';
@@ -29,6 +30,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   bool get _isDio => options.httpClient == HttpClientType.dio;
 
   late final SwaggerDioRequestsHelper _dioHelper = SwaggerDioRequestsHelper(_options);
+
+  /// Run-time helpers needed by parameters with a stated serialization or
+  /// cookie parameters, emitted after the service class.
+  final _serializationHelpers = SerializationHelpers();
 
   final _wrapperUnionTypeNamesCache = Expando<Set<String>>();
 
@@ -58,13 +63,23 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       _dioHelper.validateOptions();
     }
 
+    _serializationHelpers.clear();
+
     final service = _generateService(swaggerRoot, allEnums, className, fileName);
 
+    final String result;
+
     if (_isDio) {
-      return '${service.accept(DartEmitter())}\n${SwaggerDioRequestsHelper.helpers}';
+      result = '${service.accept(DartEmitter())}\n${SwaggerDioRequestsHelper.helpers}';
+    } else {
+      result = service.accept(DartEmitter()).toString();
     }
 
-    return service.accept(DartEmitter()).toString();
+    if (_serializationHelpers.isEmpty) {
+      return result;
+    }
+
+    return '$result\n${_serializationHelpers.source}';
   }
 
   Class _generateService(
@@ -304,11 +319,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           return;
         }
 
-        final privateMethod = _getPrivateMethod(
-          (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
+        methods.addAll(
+          _getChopperMethods(
+            method: method,
+            metaDataParameter: metaDataParameter,
+            allModels: allModels,
+            isDeprecated: swaggerRequest.deprecated,
+          ),
         );
-        final publicMethod = _getPublicMethod(method, allModels, swaggerRequest.deprecated);
-        methods.addAll([publicMethod, privateMethod]);
       });
     });
 
@@ -353,6 +371,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ),
       isUrlencoded: isUrlencoded,
       unionTypeNames: _wrapperUnionTypeNames(swaggerRoot),
+      serializationHelpers: _serializationHelpers,
     );
 
     final publicMethod = _getPublicMethod(
@@ -366,6 +385,162 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     );
 
     return [publicMethod, privateMethod];
+  }
+
+  /// Public and private method of one operation for `http_client: chopper`.
+  ///
+  /// Values of parameters with a serialization (see [ParameterSerialization])
+  /// are converted in the public method, the private method receives the
+  /// final values: a `String` for joined query values, path and header
+  /// values, one `@QueryMap` for query objects and one `Cookie` header for
+  /// all cookies.
+  List<Method> _getChopperMethods({
+    required Method method,
+    required Parameter metaDataParameter,
+    required List<String> allModels,
+    required bool isDeprecated,
+  }) {
+    final privateMethod = _getPrivateMethod(
+      (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
+    );
+
+    if (method.optionalParameters.every((p) => serializationOf(p) == null)) {
+      final publicMethod = _getPublicMethod(method, allModels, isDeprecated);
+      return [publicMethod, privateMethod];
+    }
+
+    final privateParameters = privateMethod.optionalParameters.toList();
+    final metaData = privateParameters.removeLast();
+    final keepNulls = options.includeNullQueryVars;
+    final helpers = _serializationHelpers;
+
+    final parameters = <Parameter>[];
+    final arguments = <(String, String)>[];
+    final queryObjects = <String>[];
+    final cookies = <String, String>{};
+    // Header parameters named `Cookie` (the spec and additional_headers can
+    // both declare one). Chopper sends the last one that is not null.
+    final cookieHeaderIndexes = <int>[];
+
+    for (final (index, parameter) in method.optionalParameters.indexed) {
+      final privateParameter = privateParameters[index];
+      final name = privateParameter.name;
+      final value = _publicArgumentValue(parameter);
+      final serialization = serializationOf(parameter);
+
+      if (serialization == null) {
+        if (_isCookieHeader(parameter)) {
+          cookieHeaderIndexes.add(parameters.length);
+        }
+        parameters.add(privateParameter);
+        arguments.add((name, value));
+        continue;
+      }
+
+      switch (serialization.kind) {
+        case SerializationKind.queryList:
+          parameters.add(privateParameter.copyWith(type: Reference('String?')));
+          arguments.add((name, serialization.listCall(value, helpers, keepNulls: keepNulls)));
+        case SerializationKind.header:
+          if (_isCookieHeader(parameter)) {
+            cookieHeaderIndexes.add(parameters.length);
+          }
+          parameters.add(privateParameter.copyWith(type: Reference('String?')));
+          arguments.add((name, serialization.listCall(value, helpers)));
+        case SerializationKind.path:
+          parameters.add(privateParameter.copyWith(type: Reference('String?')));
+          arguments.add((name, serialization.pathCall(value, helpers)));
+        case SerializationKind.queryObject:
+          queryObjects.add(serialization.queryObjectSpread(value, helpers, keepNulls: keepNulls));
+        case SerializationKind.cookie:
+          // The same cookie declared twice (operation and path level): the
+          // first one, of the operation, wins when it has a value.
+          cookies.update(
+            serialization.name,
+            (first) => '($first) ?? ($value)',
+            ifAbsent: () => value,
+          );
+      }
+    }
+
+    final addedParameters = [
+      if (queryObjects.isNotEmpty)
+        Parameter(
+          (p) => p
+            ..name = 'queryMap'
+            ..named = true
+            ..type = Reference('Map<String, dynamic>?')
+            ..annotations.add(refer('QueryMap').call([])),
+        ),
+      if (cookies.isNotEmpty && cookieHeaderIndexes.isEmpty)
+        Parameter(
+          (p) => p
+            ..name = 'cookie'
+            ..named = true
+            ..type = Reference('String?')
+            ..annotations.add(refer(kHeader.pascalCase).call([literalString('Cookie')])),
+        ),
+    ];
+
+    final allParameters = [...parameters, ...addedParameters].distinctParameters();
+    final addedNames = allParameters.skip(parameters.length).map((p) => p.name).iterator;
+
+    if (queryObjects.isNotEmpty) {
+      addedNames.moveNext();
+      arguments.add((addedNames.current, '<String, dynamic>{${queryObjects.join(', ')}}'));
+    }
+
+    if (cookies.isNotEmpty) {
+      if (cookieHeaderIndexes.isNotEmpty) {
+        // A Cookie header of the spec is merged with the cookies. The merged
+        // value goes to the last Cookie header parameter, the one Chopper
+        // sends, and starts from the last one that has a value.
+        final values = cookieHeaderIndexes.reversed.map((index) => arguments[index].$2).toList();
+        final existing = values.length == 1
+            ? values.single
+            : values.map((e) => '($e)').join(' ?? ');
+        final index = cookieHeaderIndexes.last;
+
+        arguments[index] = (
+          arguments[index].$1,
+          ParameterSerialization.cookieCall(cookies, helpers, existing),
+        );
+      } else {
+        addedNames.moveNext();
+        arguments.add((addedNames.current, ParameterSerialization.cookieCall(cookies, helpers)));
+      }
+    }
+
+    return [
+      _getPublicMethod(
+        method,
+        allModels,
+        isDeprecated,
+        arguments: arguments.map((e) => '${e.$1} : ${e.$2}'),
+      ),
+      privateMethod.rebuild(
+        (m) => m.optionalParameters
+          ..clear()
+          ..addAll([...allParameters, metaData]),
+      ),
+    ];
+  }
+
+  /// Whether [parameter] is a header parameter named `Cookie`.
+  static bool _isCookieHeader(Parameter parameter) {
+    final annotation = parameter.annotations.firstOrNull;
+
+    if (annotation is! InvokeExpression) {
+      return false;
+    }
+
+    final target = annotation.target;
+    final argument = annotation.positionalArguments.firstOrNull;
+
+    return target is Reference &&
+        target.symbol == kHeader.pascalCase &&
+        argument is LiteralExpression &&
+        argument.literal.toLowerCase() == "'cookie'";
   }
 
   List<String> _getAllMethodModels(SwaggerRoot root, SwaggerRequest request, String response) {
@@ -505,7 +680,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         }
       }
 
-      if (p.annotations.first.code.toString().contains('symbol=Header')) {
+      // Header values with a serialization are converted later.
+      if (p.annotations.first.code.toString().contains('symbol=Header') &&
+          serializationOf(p) == null) {
         if (p.type?.symbol?.startsWith('List<') == true) {
           result = result.copyWith(type: Reference('Iterable<String>?'));
         }
@@ -537,7 +714,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     );
   }
 
-  Method _getPublicMethod(Method method, List<String> allModels, bool isDeprecated) {
+  /// [arguments] of the call of the private method, by default every
+  /// parameter is passed with [_publicArgumentValue].
+  Method _getPublicMethod(
+    Method method,
+    List<String> allModels,
+    bool isDeprecated, {
+    Iterable<String>? arguments,
+  }) {
     final parameters = method.optionalParameters.map((p) => p.copyWith(annotations: []));
 
     return Method(
@@ -547,38 +731,55 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         ..name = method.name
         ..returns = method.returns
         ..annotations.addAll([if (isDeprecated) refer('deprecated')])
-        ..body = _generatePublicMethodCode(method.optionalParameters, method.name!, allModels),
+        ..body = _generatePublicMethodCode(
+          method.optionalParameters,
+          method.name!,
+          allModels,
+          arguments: arguments,
+        ),
     );
+  }
+
+  /// Value of the public parameter [p] passed to the private method.
+  String _publicArgumentValue(Parameter p) {
+    if (p.type!.symbol!.startsWith('enums.')) {
+      return '${p.name}?.value?.toString()';
+    }
+
+    // Header values with a serialization are joined by a run-time helper.
+    if (p.annotations.firstOrNull?.code.toString().contains('symbol=Header') == true &&
+        serializationOf(p) == null) {
+      if (p.type?.symbol?.startsWith('List<') == true) {
+        return '${p.name}?.map((e) => e.toString())';
+      }
+      return '${p.name}?.toString()';
+    }
+
+    if (p.type!.symbol!.startsWith('List<enums.')) {
+      final typeName = p.type!.symbol!;
+      final name = typeName.substring(11, typeName.length - 2).camelCase;
+
+      // The ListToJson functions return an empty list for null. A parameter
+      // with a serialization must stay null, or an optional header or cookie
+      // would be sent with an empty value.
+      if (serializationOf(p) != null) {
+        return '${p.name} == null ? null : ${name}ListToJson(${p.name})';
+      }
+
+      return '${name}ListToJson(${p.name})';
+    }
+
+    return p.name;
   }
 
   Code _generatePublicMethodCode(
     Iterable<Parameter> parameters,
     String publicMethodName,
-    List<String> allModels,
-  ) {
-    final parametersListString = parameters
-        .map((p) {
-          if (p.type!.symbol!.startsWith('enums.')) {
-            return '${p.name} : ${p.name}?.value?.toString()';
-          }
-
-          if (p.annotations.firstOrNull?.code.toString().contains('symbol=Header') == true) {
-            if (p.type?.symbol?.startsWith('List<') == true) {
-              return '${p.name} : ${p.name}?.map((e) => e.toString())';
-            }
-            return '${p.name} : ${p.name}?.toString()';
-          }
-
-          if (p.type!.symbol!.startsWith('List<enums.')) {
-            final typeName = p.type!.symbol!;
-            final name = typeName.substring(11, typeName.length - 2).camelCase;
-
-            return '${p.name} : ${name}ListToJson(${p.name})';
-          }
-
-          return '${p.name} : ${p.name}';
-        })
-        .join(', ');
+    List<String> allModels, {
+    Iterable<String>? arguments,
+  }) {
+    final parametersListString =
+        (arguments ?? parameters.map((p) => '${p.name} : ${_publicArgumentValue(p)}')).join(', ');
 
     var allModelsString = '';
 
@@ -849,9 +1050,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ...additionalHeaders,
     ].map((par) => definedParameters[par.ref.split('/').last] ?? par).toList();
 
+    final schemas = root.allSchemas;
+
     final result = parameters
         .where((swaggerParameter) => ignoreHeaders ? swaggerParameter.inParameter != kHeader : true)
-        .where((swaggerParameter) => swaggerParameter.inParameter != kCookie)
         .where((swaggerParameter) => swaggerParameter.inParameter.isNotEmpty)
         .map((swaggerParameter) {
           final isRequired =
@@ -859,24 +1061,36 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
               _getHeaderDefaultValue(swaggerParameter) == null &&
               swaggerParameter.inParameter != kHeader;
 
+          // Cookie parameters, `style` / `explode` and `collectionFormat`.
+          final annotation = _getParameterAnnotation(swaggerParameter);
+          final serialization = ParameterSerialization.resolve(swaggerParameter, schemas);
+
+          if (serialization != null) {
+            parameterSerializations[annotation] = serialization;
+          }
+
+          var typeName = _getParameterTypeName(
+            parameter: swaggerParameter,
+            path: path,
+            requestType: requestType,
+            definedParameters: definedParameters,
+            modelPostfix: modelPostfix,
+            allEnums: allEnums,
+            root: root,
+          );
+
+          if (serialization?.isInlineObject == true) {
+            typeName = 'Map<String, dynamic>';
+          }
+
           return Parameter(
             (p) => p
               ..name = swaggerParameter.name.asParameterName()
               ..named = true
               ..required = isRequired
-              ..type = Reference(
-                _getParameterTypeName(
-                  parameter: swaggerParameter,
-                  path: path,
-                  requestType: requestType,
-                  definedParameters: definedParameters,
-                  modelPostfix: modelPostfix,
-                  allEnums: allEnums,
-                  root: root,
-                ).makeNullable(),
-              )
+              ..type = Reference(typeName.makeNullable())
               ..named = true
-              ..annotations.add(_getParameterAnnotation(swaggerParameter))
+              ..annotations.add(annotation)
               ..defaultTo = _getHeaderDefaultValue(swaggerParameter),
           );
         })

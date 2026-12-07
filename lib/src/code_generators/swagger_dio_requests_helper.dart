@@ -1,6 +1,7 @@
 import 'package:code_builder/code_builder.dart';
 import 'package:collection/collection.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/constants.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/parameter_serialization.dart';
 import 'package:swagger_dart_code_generator/src/extensions/parameter_extensions.dart';
 import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/requests/swagger_request.dart';
@@ -123,6 +124,9 @@ class SwaggerDioRequestsHelper {
   ///
   /// Path and query parameters whose type is one of [unionTypeNames] (union
   /// classes that keep their raw JSON) are sent as that raw JSON value.
+  ///
+  /// Run-time helpers used for parameters with a serialization (see
+  /// [ParameterSerialization]) are recorded in [serializationHelpers].
   Method buildPrivateMethod({
     required Method annotatedMethod,
     required List<Parameter> extraParameters,
@@ -132,6 +136,7 @@ class SwaggerDioRequestsHelper {
     required List<String> consumes,
     required Set<String> formDataFileNames,
     required bool isUrlencoded,
+    required SerializationHelpers serializationHelpers,
     Set<String> unionTypeNames = const {},
   }) {
     final described = annotatedMethod.optionalParameters
@@ -166,6 +171,7 @@ class SwaggerDioRequestsHelper {
             formDataFileNames: formDataFileNames,
             isUrlencoded: isUrlencoded,
             unionTypeNames: unionTypeNames,
+            helpers: serializationHelpers,
           ),
         ),
     );
@@ -257,6 +263,7 @@ class SwaggerDioRequestsHelper {
     required Set<String> formDataFileNames,
     required bool isUrlencoded,
     required Set<String> unionTypeNames,
+    required SerializationHelpers helpers,
   }) {
     List<_DescribedParameter> ofKind(String kind) =>
         parameters.where((p) => p.kind == kind).toList();
@@ -264,6 +271,13 @@ class SwaggerDioRequestsHelper {
     final pathParameters = ofKind(_Kind.path);
     final queryParameters = ofKind(_Kind.query);
     final headerParameters = ofKind(_Kind.header);
+    final cookieParameters = ofKind(_Kind.cookie);
+    // A Cookie header of the spec is merged with the cookie parameters.
+    final cookieHeaderParameters = cookieParameters.isEmpty
+        ? const <_DescribedParameter>[]
+        : headerParameters
+              .where((p) => p.name?.toLowerCase() == 'cookie')
+              .toList();
     final bodyParameters = ofKind(_Kind.body);
     final fieldParameters = ofKind(_Kind.field);
     final partParameters = parameters
@@ -331,6 +345,16 @@ class SwaggerDioRequestsHelper {
     final query = queryParameters.map((p) {
       final name = p.parameter.name;
       final key = _literal(p.name ?? name);
+      final serialization = p.serialization;
+      if (serialization != null) {
+        final value = _unionJson(p.parameter, unionTypeNames) ?? name;
+        final entries = serialization.dioQuerySpread(
+          value,
+          helpers,
+          keepNulls: options.includeNullQueryVars,
+        );
+        return '$entries,';
+      }
       if (options.includeNullQueryVars) {
         final value = _unionJson(p.parameter, unionTypeNames) ?? name;
         return "$key: _dioParameterValue($value) ?? '',";
@@ -340,10 +364,18 @@ class SwaggerDioRequestsHelper {
       return 'if ($name != null) $key: _dioParameterValue($value),';
     }).join();
 
-    final headers = headerParameters.map((p) {
-      final name = p.parameter.name;
-      return 'if ($name != null) ${_literal(p.name ?? name)}: $name,';
-    }).join();
+    final headers = [
+      for (final p in headerParameters)
+        if (!cookieHeaderParameters.contains(p)) _headerEntry(p, helpers),
+      if (cookieParameters.isNotEmpty)
+        _cookieEntries(
+          cookieParameters: cookieParameters,
+          cookieHeaderParameters: cookieHeaderParameters,
+          optionsName: optionsName,
+          unionTypeNames: unionTypeNames,
+          helpers: helpers,
+        ),
+    ].join();
 
     final resultType = _resultType(returnTypeName);
     final responseType = _responseType(resultType);
@@ -358,7 +390,7 @@ class SwaggerDioRequestsHelper {
     ].join(', ');
 
     final requestArguments = [
-      _pathExpression(path, pathParameters, unionTypeNames),
+      _pathExpression(path, pathParameters, unionTypeNames, helpers),
       if (data != null) 'data: $data',
       if (query.isNotEmpty) 'queryParameters: <String, dynamic>{$query}',
       'cancelToken: $cancelTokenName',
@@ -378,12 +410,54 @@ return $result;
 ''';
   }
 
+  /// Entry of the headers map for a header parameter.
+  static String _headerEntry(
+    _DescribedParameter p,
+    SerializationHelpers helpers,
+  ) {
+    final name = p.parameter.name;
+    final value = p.serialization?.listCall(name, helpers) ?? name;
+    return 'if ($name != null) ${_literal(p.name ?? name)}: $value,';
+  }
+
+  /// Headers map entries with the `Cookie` header: the cookie parameters
+  /// merged into the Cookie header of the client's `BaseOptions`, of the
+  /// per-call `options` and of [cookieHeaderParameters] (the last one wins).
+  static String _cookieEntries({
+    required List<_DescribedParameter> cookieParameters,
+    required List<_DescribedParameter> cookieHeaderParameters,
+    required String optionsName,
+    required Set<String> unionTypeNames,
+    required SerializationHelpers helpers,
+  }) {
+    final cookies = <String, String>{};
+    for (final p in cookieParameters) {
+      final value = _unionJson(p.parameter, unionTypeNames) ?? p.parameter.name;
+      // The same cookie declared twice (operation and path level): the
+      // first one, of the operation, wins when it has a value.
+      cookies.update(
+        p.name ?? p.parameter.name,
+        (first) => '($first) ?? ($value)',
+        ifAbsent: () => value,
+      );
+    }
+    final headers = [
+      'this.$_clientField.options.headers',
+      '$optionsName?.headers',
+      for (final p in cookieHeaderParameters)
+        "<String, dynamic>{'cookie': ${p.parameter.name}}",
+    ];
+
+    return '${ParameterSerialization.dioCookieSpread(cookies, headers, helpers)},';
+  }
+
   /// Interpolated Dart string literal of [path] with URL encoded path
   /// parameters.
   String _pathExpression(
     String path,
     List<_DescribedParameter> pathParameters,
     Set<String> unionTypeNames,
+    SerializationHelpers helpers,
   ) {
     final result = StringBuffer("'");
     var index = 0;
@@ -399,8 +473,13 @@ return $result;
           ? null
           : _unionJson(parameter.parameter, unionTypeNames);
 
+      final serialization = parameter?.serialization;
+
       if (parameter == null) {
         result.write(_escape(match.group(0)!));
+      } else if (serialization != null) {
+        final value = unionJson ?? parameter.parameter.name;
+        result.write('\${${serialization.pathCall(value, helpers)}}');
       } else if (unionJson != null) {
         result.write(
           '\${Uri.encodeComponent(_dioParameterValue($unionJson).toString())}',
@@ -501,6 +580,7 @@ return $result;
       parameter,
       target is Reference ? target.symbol ?? '' : '',
       argument is LiteralExpression ? _unquote(argument.literal) : null,
+      parameterSerializations[annotation],
     );
   }
 
@@ -713,6 +793,7 @@ abstract final class _Kind {
   static const query = 'Query';
   static const path = 'Path';
   static const header = 'Header';
+  static const cookie = 'Cookie';
   static const body = 'Body';
   static const field = kField;
   static const part = 'Part';
@@ -720,7 +801,12 @@ abstract final class _Kind {
 }
 
 class _DescribedParameter {
-  _DescribedParameter(this.parameter, this.kind, this.name);
+  _DescribedParameter(
+    this.parameter,
+    this.kind,
+    this.name, [
+    this.serialization,
+  ]);
 
   /// Parameter of the private method, with its Chopper annotation.
   final Parameter parameter;
@@ -730,4 +816,8 @@ class _DescribedParameter {
 
   /// Argument of the annotation, e.g. the wire name of a query parameter.
   final String? name;
+
+  /// Serialization of parameters with a stated style or of cookies, `null`
+  /// for all other parameters.
+  final ParameterSerialization? serialization;
 }
