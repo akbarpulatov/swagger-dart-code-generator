@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Generate Dart code from a Swagger 2 / OpenAPI 3 spec in the browser with swagger_dart_code_generator. Nothing is uploaded.">
+  <title>Swagger Dart Code Generator — web</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="main.dart.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#output-heading">Skip to the output</a>
+  <header class="app-header">
+    <h1>Swagger Dart Code Generator <span class="subtitle">— web</span></h1>
+    <p class="privacy">Everything runs in this page; nothing is uploaded or stored. Reloading the page clears everything.</p>
+  </header>
+  <noscript><p class="noscript">This page needs JavaScript: the generator runs in your browser.</p></noscript>
+
+  <main class="layout">
+    <section class="pane input-pane" aria-labelledby="input-heading">
+      <h2 id="input-heading" class="visually-hidden">Input</h2>
+
+      <div class="spec-header">
+        <label for="spec-input" class="field-label">Spec <span class="muted">— Swagger 2 or OpenAPI 3, JSON or YAML</span></label>
+        <div class="spec-buttons">
+          <input type="file" id="spec-file" class="file-input" accept=".json,.yaml,.yml,.swagger,application/json,application/yaml,text/yaml">
+          <label for="spec-file" class="button">Open file…</label>
+          <button type="button" id="load-sample" class="button">Load sample</button>
+        </div>
+      </div>
+      <textarea id="spec-input" class="code-input spec-input" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-describedby="spec-hint" placeholder="Paste a spec here, open a file, drop a file, or load the sample."></textarea>
+      <p id="spec-hint" class="hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) generates.</p>
+
+      <div class="field name-field">
+        <label for="file-name" class="field-label">Name</label>
+        <input type="text" id="file-name" class="code-input" value="api" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="file-name-result file-name-hint">
+        <p id="file-name-result" class="name-result" aria-live="polite"></p>
+        <p id="file-name-hint" class="hint">Names the files and the service class, like the name of the spec file does for the builder. No extension.</p>
+      </div>
+
+      <fieldset class="options">
+        <legend>Options</legend>
+
+        <fieldset id="opt-http_client" class="option choice" aria-describedby="hint-http_client">
+          <legend><code>http_client</code> <span class="yaml-mark" id="mark-http_client" hidden>set in YAML</span></legend>
+          <div class="choice-buttons">
+            <input type="radio" name="http_client" id="http-client-chopper" value="chopper">
+            <label for="http-client-chopper">chopper</label>
+            <input type="radio" name="http_client" id="http-client-dio" value="dio">
+            <label for="http-client-dio">dio</label>
+          </div>
+          <p class="hint" id="hint-http_client">The HTTP client of the generated services.</p>
+        </fieldset>
+
+        <div class="option checkbox-option">
+          <input type="checkbox" id="opt-with_base_url" aria-describedby="hint-with_base_url">
+          <label for="opt-with_base_url"><code>with_base_url</code></label>
+          <span class="yaml-mark" id="mark-with_base_url" hidden>set in YAML</span>
+          <p class="hint" id="hint-with_base_url">Use the base URL from the spec.</p>
+        </div>
+
+        <div class="option checkbox-option">
+          <input type="checkbox" id="opt-with_converter" aria-describedby="hint-with_converter">
+          <label for="opt-with_converter"><code>with_converter</code></label>
+          <span class="yaml-mark" id="mark-with_converter" hidden>set in YAML</span>
+          <p class="hint" id="hint-with_converter">Generate the JSON converter and <code>client_mapping.dart</code>. Dio needs it.</p>
+        </div>
+
+        <div class="option checkbox-option">
+          <input type="checkbox" id="opt-separate_models" aria-describedby="hint-separate_models">
+          <label for="opt-separate_models"><code>separate_models</code></label>
+          <span class="yaml-mark" id="mark-separate_models" hidden>set in YAML</span>
+          <p class="hint" id="hint-separate_models">Write the models to their own <code>.models.swagger.dart</code> file.</p>
+        </div>
+
+        <div class="option checkbox-option">
+          <input type="checkbox" id="opt-enums_case_sensitive" aria-describedby="hint-enums_case_sensitive">
+          <label for="opt-enums_case_sensitive"><code>enums_case_sensitive</code></label>
+          <span class="yaml-mark" id="mark-enums_case_sensitive" hidden>set in YAML</span>
+          <p class="hint" id="hint-enums_case_sensitive">Off: enum values are named in camelCase even if their JSON value is in upper case.</p>
+        </div>
+
+        <div class="option checkbox-option">
+          <input type="checkbox" id="opt-use_path_for_request_names" aria-describedby="hint-use_path_for_request_names">
+          <label for="opt-use_path_for_request_names"><code>use_path_for_request_names</code></label>
+          <span class="yaml-mark" id="mark-use_path_for_request_names" hidden>set in YAML</span>
+          <p class="hint" id="hint-use_path_for_request_names">Name methods after path and method; off: after the <code>operationId</code>, which must then be unique.</p>
+        </div>
+
+        <div class="option checkbox-option">
+          <input type="checkbox" id="opt-build_only_models" aria-describedby="hint-build_only_models">
+          <label for="opt-build_only_models"><code>build_only_models</code></label>
+          <span class="yaml-mark" id="mark-build_only_models" hidden>set in YAML</span>
+          <p class="hint" id="hint-build_only_models">Models and enums only, no services.</p>
+        </div>
+
+        <div class="option select-option">
+          <label for="opt-include_if_null"><code>include_if_null</code></label>
+          <select id="opt-include_if_null" aria-describedby="hint-include_if_null">
+            <option value="">not set</option>
+            <option value="true">true</option>
+            <option value="false">false</option>
+          </select>
+          <span class="yaml-mark" id="mark-include_if_null" hidden>set in YAML</span>
+          <p class="hint" id="hint-include_if_null"><code>includeIfNull</code> of the generated <code>@JsonSerializable</code> annotations.</p>
+        </div>
+
+        <div class="option text-option">
+          <label for="opt-multipart_file_type"><code>multipart_file_type</code></label>
+          <input type="text" id="opt-multipart_file_type" class="code-input" list="multipart-file-types" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="hint-multipart_file_type">
+          <datalist id="multipart-file-types"></datalist>
+          <span class="yaml-mark" id="mark-multipart_file_type" hidden>set in YAML</span>
+          <p class="hint" id="hint-multipart_file_type">Type of file parameters in multipart requests.</p>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="options-yaml" class="field-label">More options <span class="muted">(build.yaml syntax)</span></label>
+        <textarea id="options-yaml" class="code-input options-yaml" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" aria-describedby="options-yaml-hint options-yaml-status" placeholder="nullable_models:&#10;  - Pet&#10;page_width: 100"></textarea>
+        <p id="options-yaml-hint" class="hint">Any builder option, as a bare map or a whole <code>build.yaml</code>. Keys set here win over the form above. <code>input_folder</code>, <code>output_folder</code> and <code>input_urls</code> are ignored.</p>
+        <div id="options-yaml-status" class="inline-status"></div>
+      </div>
+    </section>
+
+    <section class="pane output-pane" aria-labelledby="output-heading">
+      <h2 id="output-heading" class="visually-hidden" tabindex="-1">Output</h2>
+
+      <div class="action-bar">
+        <button type="button" id="generate" class="button primary">Generate</button>
+        <button type="button" id="download-zip" class="button" disabled>Download ZIP</button>
+        <span id="result-summary" class="result-summary"></span>
+      </div>
+
+      <div id="messages" class="messages" aria-live="polite"></div>
+
+      <div id="result" class="result" hidden>
+        <div id="file-list" class="file-list" role="tablist" aria-label="Generated files"></div>
+        <div id="preview" class="preview" role="tabpanel">
+          <div class="preview-header">
+            <span id="preview-title" class="preview-title"></span>
+            <button type="button" id="copy-file" class="button small">Copy</button>
+            <span id="copy-status" class="copy-status" aria-live="polite"></span>
+          </div>
+          <pre class="code-view" tabindex="0" aria-labelledby="preview-title"><code id="preview-code"></code></pre>
+        </div>
+      </div>
+
+      <section id="deps-note" class="deps-note" aria-labelledby="deps-heading">
+        <h3 id="deps-heading">Using the generated files</h3>
+        <p id="deps-intro"></p>
+        <ol id="deps-steps" class="deps-steps"></ol>
+        <ul class="deps-facts">
+          <li id="deps-builder-not-needed"><code>swagger_dart_code_generator</code> itself is not needed in your project when the files come from this page.</li>
+          <li id="deps-unions"></li>
+          <li id="deps-flutter">In a Flutter project use <code>flutter pub add</code> (and <code>flutter pub run build_runner build</code> if you prefer).</li>
+        </ul>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

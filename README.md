@@ -24,6 +24,8 @@ In general case for each .swagger file three outputs will be created. </br>
 
 <img src="https://raw.githubusercontent.com/epam-cross-platform-lab/swagger-dart-code-generator/master/assets/overview_image.png" width="320" alt="Bloc" />
 
+To try the generator without setting up a project, build the web page in [`web_ui/`](web_ui/README.md) and run it locally: it runs the generator in your browser on a spec you paste or open, shows the generated files and downloads them as a ZIP. The spec never leaves the page.
+
 ## **Installation**
 The generated code uses the following packages in run-time:
 ```yaml
