@@ -561,6 +561,8 @@ const _stringListOptions = {
   'include_paths',
   'import_paths',
   'exclude_paths',
+  'include_tags',
+  'exclude_tags',
 };
 
 /// Fields of the maps of the list options, as the generator reads them.

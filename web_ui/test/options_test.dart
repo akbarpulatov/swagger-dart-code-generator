@@ -47,6 +47,8 @@ const _keysReadByFromJson = {
   'http_client',
   'generate_doc_comments',
   'use_schema_default_values',
+  'include_tags',
+  'exclude_tags',
 };
 
 /// The generator's example build.yaml; tests run in the package root.
@@ -920,6 +922,8 @@ include_paths: [/pets]
 import_paths: [package:a/a.dart]
 custom_return_type: Response
 exclude_paths: [/admin]
+include_tags: [pets]
+exclude_tags: [internal]
 custom_annotations:
   - type_name: "@JsonKey(includeIfNull: false)"
     swagger_key: x-annotation
