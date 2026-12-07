@@ -301,12 +301,192 @@ void main() {
       expect(models, containsCode('final String wrappedId;'));
     });
 
-    test('Should add the postfix to the item class of a list alias', () {
-      expect(models, containsCode(r'typedef Rows = List<Rows$ItemDto>;'));
+    test('Should add the postfix to a list alias and its item class', () {
+      expect(models, containsCode(r'typedef RowsDto = List<Rows$ItemDto>;'));
+      expect(models, containsCode('typedef IdListDto = List<String>;'));
     });
 
     test('Should add the postfix to properties with an original reference', () {
       expect(models, containsCode('final TagDto? legacy;'));
+    });
+  });
+
+  group('model_postfix with list aliases', () {
+    const schemas = '''
+{
+  "Tag": { "type": "object", "properties": { "label": { "type": "string" } } },
+  "Status": { "type": "string", "enum": ["open", "closed"] },
+  "Rows": {
+    "type": "array",
+    "items": { "type": "object", "properties": { "cell": { "type": "string" } } }
+  },
+  "TagList": { "type": "array", "items": { "\$ref": "#/components/schemas/Tag" } },
+  "Names": { "type": "array", "items": { "type": "string" } },
+  "Statuses": { "type": "array", "items": { "\$ref": "#/components/schemas/Status" } },
+  "Labels": { "type": "array", "items": { "type": "string", "enum": ["a", "b"] } },
+  "Bare": { "type": "array" },
+  "Pet": {
+    "type": "object",
+    "properties": {
+      "rows": { "\$ref": "#/components/schemas/Rows" },
+      "tags": { "\$ref": "#/components/schemas/TagList" },
+      "names": { "\$ref": "#/components/schemas/Names" },
+      "statuses": { "\$ref": "#/components/schemas/Statuses" },
+      "labels": { "\$ref": "#/components/schemas/Labels" },
+      "rowsAllOf": { "allOf": [{ "\$ref": "#/components/schemas/Rows" }] },
+      "tagsAllOf": { "allOf": [{ "\$ref": "#/components/schemas/TagList" }] },
+      "tag": { "allOf": [{ "\$ref": "#/components/schemas/Tag" }] },
+      "status": { "allOf": [{ "\$ref": "#/components/schemas/Status" }] }
+    }
+  }
+}
+''';
+
+    final models = generateModels(
+      openApiSchemas(schemas),
+      options: _options(modelPostfix: 'Dto'),
+    );
+
+    test('Should add the postfix to the name of every list alias', () {
+      expect(models, containsCode(r'typedef RowsDto = List<Rows$ItemDto>;'));
+      expect(models, containsCode('typedef TagListDto = List<TagDto>;'));
+      expect(models, containsCode('typedef NamesDto = List<Object>;'));
+      expect(models, containsCode('typedef StatusesDto = List<String>;'));
+      expect(models, containsCode('typedef BareDto = List<Object>;'));
+    });
+
+    test('Should type references to a list alias like the alias', () {
+      expect(models, containsCode('final RowsDto? rows;'));
+      expect(models, containsCode('final List<TagDto>? tags;'));
+      expect(models, containsCode('final NamesDto? names;'));
+      expect(models, containsCode('final List<String>? statuses;'));
+      expect(models, containsCode('final List<enums.Labels>? labels;'));
+    });
+
+    test('Should add the postfix to allOf references', () {
+      expect(models, containsCode('final RowsDto? rowsAllOf;'));
+      expect(models, containsCode('final List<TagDto>? tagsAllOf;'));
+      expect(models, containsCode('final TagDto? tag;'));
+      expect(models, containsCode('final enums.Status? status;'));
+    });
+
+    test('Should name a list alias in services like in models', () {
+      final spec = openApiPaths('''
+{
+  "/rows": {
+    "get": {
+      "responses": {
+        "200": {
+          "description": "ok",
+          "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/Rows" } } }
+        }
+      }
+    },
+    "post": {
+      "requestBody": {
+        "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/TagList" } } }
+      },
+      "responses": { "200": { "description": "ok" } }
+    }
+  }
+}
+''', components: '{ "schemas": $schemas }');
+      final options = _options(modelPostfix: 'Dto');
+
+      final requests = generateRequests(spec, options: options);
+
+      expect(
+        generateModels(spec, options: options),
+        containsCode(r'typedef RowsDto = List<Rows$ItemDto>;'),
+      );
+      expect(
+        requests,
+        containsCode('Future<chopper.Response<RowsDto>> rowsGet()'),
+      );
+      expect(requests, containsCode('rowsPost({required TagListDto? body})'));
+    });
+
+    test('Should name the alias of a response like services do', () {
+      final spec = openApiPaths(
+        '''
+{
+  "/pets": {
+    "get": {
+      "responses": {
+        "200": {
+          "description": "ok",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": { "type": "object", "properties": { "a": { "type": "string" } } }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "/shared": {
+    "get": { "responses": { "200": { "\$ref": "#/components/responses/Shared" } } }
+  }
+}
+''',
+        components: '''
+{
+  "responses": {
+    "Shared": {
+      "description": "ok",
+      "content": {
+        "application/json": {
+          "schema": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "b": { "type": "string" } } }
+          }
+        }
+      }
+    }
+  }
+}
+''',
+      );
+      final options = _options(modelPostfix: 'Dto');
+
+      final models = generateModels(spec, options: options);
+      final requests = generateRequests(spec, options: options);
+
+      expect(
+        models,
+        containsCode(
+          r'typedef PetsGet$Response = List<PetsGet$Response$ItemDto>;',
+        ),
+      );
+      expect(
+        requests,
+        containsCode(r'Future<chopper.Response<PetsGet$Response>> petsGet()'),
+      );
+      expect(
+        models,
+        containsCode(
+          r'typedef Shared$ResponseDto = List<Shared$Response$ItemDto>;',
+        ),
+      );
+      expect(
+        requests,
+        containsCode(
+          r'Future<chopper.Response<Shared$ResponseDto>> sharedGet()',
+        ),
+      );
+    });
+
+    test('Should keep list aliases without the postfix', () {
+      final plain = generateModels(openApiSchemas(schemas));
+
+      expect(plain, containsCode(r'typedef Rows = List<Rows$Item>;'));
+      expect(plain, containsCode('typedef TagList = List<Tag>;'));
+      expect(plain, containsCode('final List<Tag>? tags;'));
+      expect(plain, containsCode('final Rows? rowsAllOf;'));
+      expect(plain, containsCode('final Tag? tag;'));
     });
   });
 

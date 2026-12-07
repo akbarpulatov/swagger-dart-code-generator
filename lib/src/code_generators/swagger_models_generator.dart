@@ -96,6 +96,13 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
     }
 
     if (schema.type == 'array') {
+      // Named like a model class: properties and services that refer to the
+      // alias add the postfix too. Services name the alias of an inline
+      // response without it.
+      final isInlineResponse = getClassesFromResponses(
+        root,
+      ).keys.any((key) => key.pascalCase == className);
+      final aliasName = isInlineResponse ? className : '$className${options.modelPostfix}';
       final items = schema.items;
 
       if (items != null) {
@@ -105,21 +112,17 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           final itemSchema = allClasses[getValidatedClassName(ref.getUnformattedRef())];
 
           if (itemSchema != null && kBasicTypes.contains(itemSchema.type)) {
-            return '${docComment}typedef $className = List<${kBasicTypesMap[itemSchema.type]}>;';
+            return '${docComment}typedef $aliasName = List<${kBasicTypesMap[itemSchema.type]}>;';
           }
 
           final itemType = getValidatedClassName(ref.getUnformattedRef());
-          return '${docComment}typedef $className = List<$itemType>;';
+          return '${docComment}typedef $aliasName = List<$itemType${options.modelPostfix}>;';
         }
 
         final itemsType = items.type;
 
         if (itemsType != kObject) {
-          return '${docComment}typedef $className = List<Object>;';
-        }
-
-        if (kBasicTypes.contains(itemsType)) {
-          return '${docComment}typedef $className = List<${kBasicTypesMap[itemsType]}>;';
+          return '${docComment}typedef $aliasName = List<Object>;';
         }
 
         final itemClassName = '$className\$Item';
@@ -144,10 +147,10 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           allClasses,
         );
 
-        return '${docComment}typedef $className = List<$itemClassName${options.modelPostfix}>; $resultClass';
+        return '${docComment}typedef $aliasName = List<$itemClassName${options.modelPostfix}>; $resultClass';
       }
 
-      return '${docComment}typedef $className = List<Object>;';
+      return '${docComment}typedef $aliasName = List<Object>;';
     }
 
     return generateModelClassString(
@@ -1209,6 +1212,10 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
       }
 
       typeName = getValidatedClassName(className);
+
+      if (!typeName.startsWith('enums.') && !basicTypesMap.containsKey(typeName)) {
+        typeName += options.modelPostfix;
+      }
     } else if (allOf.first.type.isNotEmpty && kBasicTypesMap.containsKey(allOf.first.type)) {
       typeName = kBasicTypesMap[allOf.first.type]!;
     } else {
@@ -1963,7 +1970,7 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
           if (kBasicTypes.contains(schema?.type)) {
             typeName = _mapBasicTypeToDartType(schema!.type, value.format, options);
           } else {
-            typeName = getValidatedClassName(typeName);
+            typeName = '${getValidatedClassName(typeName)}${options.modelPostfix}';
           }
 
           result[key] = typeName.asList();
