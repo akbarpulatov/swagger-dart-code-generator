@@ -48,6 +48,29 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }();
   }
 
+  final _typedMapNamesCache = Expando<Set<String>>();
+
+  /// Names of the typedefs generated for [isTypedMap] schemas. They are
+  /// decoded by a `...FromJson` function, a typedef has no `fromJsonFactory`.
+  Set<String> _typedMapNames(SwaggerRoot root) {
+    return _typedMapNamesCache[root] ??= () {
+      final overriddenNames = options.overridenModels.expand((e) => e.overridenModels).toSet();
+      final responses = root.components?.responses ?? {};
+      final schemas = {
+        ...root.definitions,
+        ...?root.components?.schemas,
+        for (final MapEntry(:key, :value) in responses.entries) '$key\$$kResponse': value,
+      };
+
+      return schemas.entries
+          .where((e) => isTypedMap(e.value))
+          .map((e) => getValidatedClassName(e.key.pascalCase))
+          .where((name) => !overriddenNames.contains(name))
+          .map((name) => '$name${options.modelPostfix}')
+          .toSet();
+    }();
+  }
+
   String generate({
     required SwaggerRoot swaggerRoot,
     required String className,
@@ -307,7 +330,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         final privateMethod = _getPrivateMethod(
           (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
         );
-        final publicMethod = _getPublicMethod(method, allModels, swaggerRequest.deprecated);
+        final publicMethod = _getPublicMethod(
+          method,
+          allModels,
+          swaggerRequest.deprecated,
+          _typedMapNames(swaggerRoot),
+        );
         methods.addAll([publicMethod, privateMethod]);
       });
     });
@@ -363,6 +391,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ),
       allModels,
       swaggerRequest.deprecated,
+      _typedMapNames(swaggerRoot),
     );
 
     return [publicMethod, privateMethod];
@@ -537,7 +566,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     );
   }
 
-  Method _getPublicMethod(Method method, List<String> allModels, bool isDeprecated) {
+  Method _getPublicMethod(
+    Method method,
+    List<String> allModels,
+    bool isDeprecated,
+    Set<String> typedMapNames,
+  ) {
     final parameters = method.optionalParameters.map((p) => p.copyWith(annotations: []));
 
     return Method(
@@ -547,7 +581,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         ..name = method.name
         ..returns = method.returns
         ..annotations.addAll([if (isDeprecated) refer('deprecated')])
-        ..body = _generatePublicMethodCode(method.optionalParameters, method.name!, allModels),
+        ..body = _generatePublicMethodCode(
+          method.optionalParameters,
+          method.name!,
+          allModels,
+          typedMapNames,
+        ),
     );
   }
 
@@ -555,6 +594,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     Iterable<Parameter> parameters,
     String publicMethodName,
     List<String> allModels,
+    Set<String> typedMapNames,
   ) {
     final parametersListString = parameters
         .map((p) {
@@ -584,8 +624,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     allModels.toSet().forEach((model) {
       final validatedName = getValidatedClassName(model);
-      allModelsString +=
-          'generatedMapping.putIfAbsent($validatedName, () => $validatedName.fromJsonFactory);\n';
+      final factory = typedMapNames.contains(validatedName)
+          ? '${validatedName.camelCase}FromJson'
+          : '$validatedName.fromJsonFactory';
+      allModelsString += 'generatedMapping.putIfAbsent($validatedName, () => $factory);\n';
     });
 
     return Code('$allModelsString\nreturn _$publicMethodName($parametersListString);');

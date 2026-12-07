@@ -91,6 +91,10 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
       }
     }
 
+    if (isTypedMap(schema)) {
+      return '$docComment${generateTypedMapTypedef(className, schema, allClasses)}';
+    }
+
     if (schema.type == 'array') {
       final items = schema.items;
 
@@ -476,6 +480,147 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
       default:
         return 'Object';
     }
+  }
+
+  /// `typedef` of a schema that is only a map (see [isTypedMap]), and the
+  /// function that decodes it. A typedef has no `fromJsonFactory`, the
+  /// services register this function for responses instead.
+  String generateTypedMapTypedef(
+    String className,
+    SwaggerSchema schema,
+    Map<String, SwaggerSchema> allClasses,
+  ) {
+    final name = '${getValidatedClassName(className)}${options.modelPostfix}';
+    final valueType = _typedMapValueType(schema, allClasses);
+
+    final fromJson = valueType == kDynamic
+        ? 'json'
+        : 'json.map((k, e) => MapEntry(k, ${_mapValueFromJson(valueType, 'e')}))';
+
+    return '''
+typedef $name = Map<String, $valueType>;
+
+$name ${name.camelCase}FromJson(Map<String, dynamic> json) => $fromJson;
+''';
+  }
+
+  /// `Map<String,T>` type of a schema that is only a map (see [isTypedMap]).
+  /// Without a space, like [kMapStringDynamic]: copyWith takes the field
+  /// name from the first space of `Type name`.
+  String getTypedMapType(SwaggerSchema schema, Map<String, SwaggerSchema> allClasses) {
+    return 'Map<String,${_typedMapValueType(schema, allClasses)}>';
+  }
+
+  String _typedMapValueType(SwaggerSchema schema, Map<String, SwaggerSchema> allClasses) {
+    final valueSchema = schema.additionalPropertiesSchema;
+
+    if (valueSchema == null) {
+      return kDynamic;
+    }
+
+    return _mapValueType(valueSchema, allClasses) ?? kDynamic;
+  }
+
+  /// Dart type of the map values described by [schema], or `null` when they
+  /// stay `dynamic`. Enums stay `dynamic`: in the code json_serializable
+  /// writes for them the `enums.` import prefix is missing.
+  String? _mapValueType(SwaggerSchema schema, Map<String, SwaggerSchema> allClasses) {
+    if (schema.hasRef) {
+      return _mapValueRefType(schema.ref, allClasses);
+    }
+
+    if (schema.isEnum) {
+      return null;
+    }
+
+    if (schema.type == kArray) {
+      final items = schema.items;
+      final itemType = items == null ? null : _mapValueType(items, allClasses);
+
+      return itemType?.asList();
+    }
+
+    if (isTypedMap(schema)) {
+      return getTypedMapType(schema, allClasses);
+    }
+
+    return _mapValuePrimitiveType(schema);
+  }
+
+  /// A `$ref` value is typed when it points to a model class or to a
+  /// primitive. Arrays, maps and unions are not followed, which also keeps
+  /// circular references out.
+  String? _mapValueRefType(String ref, Map<String, SwaggerSchema> allClasses) {
+    final name = ref.getUnformattedRef();
+    final schema = allClasses[name] ?? allClasses[getValidatedClassName(name)];
+
+    if (schema == null || schema.isEnum) {
+      return null;
+    }
+
+    final isModelClass =
+        (schema.properties.isNotEmpty || schema.allOf.isNotEmpty) &&
+        schema.anyOf.isEmpty &&
+        schema.type != kArray;
+
+    if (isModelClass) {
+      return '${getValidatedClassName(ref.getRef())}${options.modelPostfix}';
+    }
+
+    return _mapValuePrimitiveType(schema);
+  }
+
+  String? _mapValuePrimitiveType(SwaggerSchema schema) {
+    switch (schema.type) {
+      case 'integer':
+        return 'int';
+      case 'number':
+        return 'double';
+      case 'boolean':
+        return 'bool';
+      case 'string':
+        if (options.scalars.containsKey(schema.format)) {
+          return null;
+        }
+
+        if (schema.format == 'date' || schema.format == kDateTimeFormat) {
+          return kDateTimeType;
+        }
+
+        return 'String';
+    }
+
+    return null;
+  }
+
+  /// Code that turns the decoded JSON [value] into a map value of [type].
+  String _mapValueFromJson(String type, String value) {
+    switch (type) {
+      case 'int':
+        return '($value as num).toInt()';
+      case 'double':
+        return '($value as num).toDouble()';
+      case kDateTimeType:
+        return 'DateTime.parse($value as String)';
+      case 'String':
+      case 'bool':
+      case kMapStringDynamic:
+        return '$value as $type';
+    }
+
+    if (type.startsWith('List<')) {
+      final itemType = type.substring('List<'.length, type.length - 1);
+
+      return '($value as List<dynamic>).map((e) => ${_mapValueFromJson(itemType, 'e')}).toList()';
+    }
+
+    if (type.startsWith('Map<')) {
+      final valueType = type.substring('Map<String,'.length, type.length - 1);
+
+      return '($value as Map<String, dynamic>).map((k, e) => MapEntry(k, ${_mapValueFromJson(valueType, 'e')}))';
+    }
+
+    return '$type.fromJson($value as Map<String, dynamic>)';
   }
 
   String generateDefaultValueFromMap(DefaultValueMap map) {
@@ -1330,6 +1475,10 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
       }
     }
 
+    if (typeName.isEmpty && items != null && isTypedMap(items)) {
+      typeName = getTypedMapType(items, allClasses);
+    }
+
     if (typeName.isEmpty) {
       typeName = getParameterTypeName(className, propertyName, items, options.modelPostfix, null);
     }
@@ -1440,6 +1589,7 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required List<String> allEnumNames,
     required List<String> allEnumListNames,
     required List<String> requiredProperties,
+    required Map<String, SwaggerSchema> allClasses,
     required bool isDeprecated,
   }) {
     final includeIfNullString = generateIncludeIfNullString();
@@ -1452,7 +1602,9 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
     var typeName = '';
 
-    if (prop.hasAdditionalProperties && prop.type == 'object') {
+    if (isTypedMap(prop)) {
+      typeName = getTypedMapType(prop, allClasses);
+    } else if (prop.hasAdditionalProperties && prop.type == 'object') {
       typeName = kMapStringDynamic;
     } else if (prop.hasRef) {
       typeName = prop.ref.split('/').last.pascalCase + options.modelPostfix;
@@ -1573,6 +1725,7 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
           allEnumNames: allEnumsNames,
           allEnumListNames: allEnumListNames,
           requiredProperties: requiredProperties,
+          allClasses: allClasses,
           isDeprecated: isDeprecated,
         );
     }

@@ -45,6 +45,7 @@ class GeneratorOptions {
     this.httpClient = HttpClientType.chopper,
     this.generateDocComments = false,
     this.useSchemaDefaultValues = false,
+    this.typedAdditionalProperties = false,
   });
 
   /// Build options from a JSON map.
@@ -100,6 +101,10 @@ class GeneratorOptions {
   /// Use the `default` of model properties as `@JsonKey(defaultValue: ...)`
   /// for every type that has a constant literal, not only for booleans.
   final bool useSchemaDefaultValues;
+
+  /// Type objects that only have `additionalProperties` as
+  /// `Map<String, T>`, with `T` the type of the values.
+  final bool typedAdditionalProperties;
 
   /// Convert this options instance to JSON.
   Map<String, dynamic> toJson() => _$GeneratorOptionsToJson(this);

@@ -271,6 +271,11 @@ final \$jsonDecoder = \$CustomJsonDecoder(generatedMapping);
   List<T> _decodeList<T>(Iterable values) =>
       values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();''';
 
+    // The typed maps of `typed_additional_properties` have a factory.
+    final rawMapCheck = options.typedAdditionalProperties
+        ? 'isTypeOf<T, Map>() && !factories.containsKey(T)'
+        : 'isTypeOf<T, Map>()';
+
     return '''
 typedef \$JsonFactory<T> = T Function(Map<String, dynamic> json);
 
@@ -289,7 +294,7 @@ class \$CustomJsonDecoder {
       return entity;
     }
 
-    if (isTypeOf<T, Map>()) {
+    if ($rawMapCheck) {
       return entity;
     }
 

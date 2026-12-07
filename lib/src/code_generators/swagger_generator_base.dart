@@ -6,6 +6,7 @@ import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
 import 'package:swagger_dart_code_generator/src/models/swagger_enum.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/requests/swagger_request.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/requests/swagger_request_parameter.dart';
+import 'package:swagger_dart_code_generator/src/swagger_models/responses/swagger_schema.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_path.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_root.dart';
 
@@ -74,6 +75,18 @@ abstract class SwaggerGeneratorBase {
     final docLines = lines.map((line) => '/// $line'.trimRight());
 
     return '${docLines.join('\n')}\n';
+  }
+
+  /// Whether [schema] is an object that only has `additionalProperties`,
+  /// generated as a `Map` with `typed_additional_properties`.
+  bool isTypedMap(SwaggerSchema schema) {
+    return options.typedAdditionalProperties &&
+        schema.type == kObject &&
+        schema.hasAdditionalProperties &&
+        schema.properties.isEmpty &&
+        schema.allOf.isEmpty &&
+        schema.anyOf.isEmpty &&
+        schema.oneOf.isEmpty;
   }
 
   String generateEnumName(String className, String enumName) {
