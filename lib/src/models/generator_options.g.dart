@@ -129,6 +129,7 @@ GeneratorOptions _$GeneratorOptionsFromJson(Map json) => GeneratorOptions(
       ? HttpClientType.chopper
       : _httpClientTypeFromJson(json['http_client']),
   generateDocComments: json['generate_doc_comments'] as bool? ?? false,
+  useSchemaDefaultValues: json['use_schema_default_values'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$GeneratorOptionsToJson(
@@ -172,6 +173,7 @@ Map<String, dynamic> _$GeneratorOptionsToJson(
   'custom_annotations': instance.customAnnotations,
   'http_client': _$HttpClientTypeEnumMap[instance.httpClient]!,
   'generate_doc_comments': instance.generateDocComments,
+  'use_schema_default_values': instance.useSchemaDefaultValues,
 };
 
 const _$HttpClientTypeEnumMap = {
