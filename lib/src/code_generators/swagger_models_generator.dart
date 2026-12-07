@@ -144,7 +144,7 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           allClasses,
         );
 
-        return '${docComment}typedef $className = List<$itemClassName>; $resultClass';
+        return '${docComment}typedef $className = List<$itemClassName${options.modelPostfix}>; $resultClass';
       }
 
       return '${docComment}typedef $className = List<Object>;';

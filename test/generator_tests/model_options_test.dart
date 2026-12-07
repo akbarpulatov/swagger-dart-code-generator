@@ -301,15 +301,9 @@ void main() {
       expect(models, containsCode('final String wrappedId;'));
     });
 
-    test(
-      'Should add the postfix to the item class of a list alias',
-      () {
-        expect(models, containsCode(r'typedef Rows = List<Rows$ItemDto>;'));
-      },
-      skip:
-          r'bug: with model_postfix the list alias points to `Rows$Item` '
-          r'but the class is generated as `Rows$ItemDto`',
-    );
+    test('Should add the postfix to the item class of a list alias', () {
+      expect(models, containsCode(r'typedef Rows = List<Rows$ItemDto>;'));
+    });
 
     test(
       'Should add the postfix to properties with an original reference',
