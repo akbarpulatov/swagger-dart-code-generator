@@ -81,11 +81,13 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
       );
     }
 
+    final docComment = generateDocComment(schema.description);
+
     if (schema.anyOf.isNotEmpty) {
       if (schema.type == kObject) {
-        return 'typedef $className = Map<String, dynamic>;';
+        return '${docComment}typedef $className = Map<String, dynamic>;';
       } else {
-        return 'typedef $className = Object;';
+        return '${docComment}typedef $className = Object;';
       }
     }
 
@@ -99,21 +101,21 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           final itemSchema = allClasses[getValidatedClassName(ref.getUnformattedRef())];
 
           if (itemSchema != null && kBasicTypes.contains(itemSchema.type)) {
-            return 'typedef $className = List<${kBasicTypesMap[itemSchema.type]}>;';
+            return '${docComment}typedef $className = List<${kBasicTypesMap[itemSchema.type]}>;';
           }
 
           final itemType = getValidatedClassName(ref.getUnformattedRef());
-          return 'typedef $className = List<$itemType>;';
+          return '${docComment}typedef $className = List<$itemType>;';
         }
 
         final itemsType = items.type;
 
         if (itemsType != kObject) {
-          return 'typedef $className = List<Object>;';
+          return '${docComment}typedef $className = List<Object>;';
         }
 
         if (kBasicTypes.contains(itemsType)) {
-          return 'typedef $className = List<${kBasicTypesMap[itemsType]}>;';
+          return '${docComment}typedef $className = List<${kBasicTypesMap[itemsType]}>;';
         }
 
         final itemClassName = '$className\$Item';
@@ -138,10 +140,10 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           allClasses,
         );
 
-        return 'typedef $className = List<$itemClassName>; $resultClass';
+        return '${docComment}typedef $className = List<$itemClassName>; $resultClass';
       }
 
-      return 'typedef $className = List<Object>;';
+      return '${docComment}typedef $className = List<Object>;';
     }
 
     return generateModelClassString(
@@ -1542,6 +1544,13 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
 
       propertyNames.add(propertyName);
 
+      final docComment = generateDocComment(prop.description);
+
+      if (docComment.isNotEmpty) {
+        // Without its last '\n': results.join('\n') puts the field below it.
+        results.add(docComment.trimRight());
+      }
+
       final inlineUnionTypeName = getInlineUnionTypeName(
         className: className,
         propertyKey: propertyKey,
@@ -1810,11 +1819,15 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
 
     final validatedClassName = '${getValidatedClassName(className)}${options.modelPostfix}';
 
-    final copyWithMethod = generateCopyWithContent(generatedProperties, validatedClassName);
+    // copyWith, == and hashCode find the fields with regular expressions.
+    // Doc comments are free text from the spec and must not be matched.
+    final fields = _removeDocComments(generatedProperties);
 
-    final getHashContent = generateGetHashContent(generatedProperties, validatedClassName, options);
+    final copyWithMethod = generateCopyWithContent(fields, validatedClassName);
 
-    final equalsOverride = generateEqualsOverride(generatedProperties, validatedClassName, options);
+    final getHashContent = generateGetHashContent(fields, validatedClassName, options);
+
+    final equalsOverride = generateEqualsOverride(fields, validatedClassName, options);
 
     final toStringOverride = options.overrideToString
         ? '''
@@ -1837,9 +1850,11 @@ String toString() => jsonEncode(this);
 
     final unionInterfaces = generateUnionInterfaces(schema: schema, allClasses: allClasses);
 
+    final docComment = generateDocComment(schema.description);
+
     final generatedClass =
         '''
-@JsonSerializable(explicitToJson: true $createToJson)
+$docComment@JsonSerializable(explicitToJson: true $createToJson)
 class $validatedClassName$unionInterfaces{
 \tconst $validatedClassName($generatedConstructorProperties);\n
 \t$fromJson\n
@@ -1857,6 +1872,10 @@ $copyWithMethod
 ''';
 
     return generatedClass;
+  }
+
+  String _removeDocComments(String generatedProperties) {
+    return generatedProperties.split('\n').where((line) => !line.startsWith('///')).join('\n');
   }
 
   String generatedFromJson(SwaggerSchema schema, String validatedClassName) {

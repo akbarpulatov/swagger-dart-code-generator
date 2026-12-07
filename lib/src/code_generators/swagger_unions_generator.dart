@@ -422,8 +422,10 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
 
     final sealedUnion = context.sealedUnions[schema];
 
+    final description = _generateUnionDescription(schema);
+
     if (sealedUnion != null) {
-      return _generateSealedUnion(validatedClassName, sealedUnion);
+      return description + _generateSealedUnion(validatedClassName, sealedUnion);
     }
 
     final enumNames = allEnumNames.map((e) => e.replaceFirst('enums.', '')).toSet();
@@ -454,12 +456,25 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
       }
     }
 
-    return _generateWrapperUnion(
-      validatedClassName: validatedClassName,
-      schema: schema,
-      branches: branches,
-      isMap: isMap,
-    );
+    return description +
+        _generateWrapperUnion(
+          validatedClassName: validatedClassName,
+          schema: schema,
+          branches: branches,
+          isMap: isMap,
+        );
+  }
+
+  /// Doc comment from the `description` of [schema], put in front of the
+  /// comment every union class gets. An empty `///` line keeps them apart.
+  String _generateUnionDescription(SwaggerSchema schema) {
+    final docComment = generateDocComment(schema.description);
+
+    if (docComment.isEmpty) {
+      return '';
+    }
+
+    return '$docComment///\n';
   }
 
   /// Resolves what a `oneOf` / `anyOf` entry decodes to, or `null` when no

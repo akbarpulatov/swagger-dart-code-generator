@@ -43,6 +43,7 @@ class GeneratorOptions {
     this.generateFirstSucceedResponse = true,
     this.customAnnotations = const[],
     this.httpClient = HttpClientType.chopper,
+    this.generateDocComments = false,
   });
 
   /// Build options from a JSON map.
@@ -91,6 +92,9 @@ class GeneratorOptions {
   /// HTTP client library the generated services are written for.
   @JsonKey(fromJson: _httpClientTypeFromJson)
   final HttpClientType httpClient;
+
+  /// Write the `description` of models, fields and enums as `///` comments.
+  final bool generateDocComments;
 
   /// Convert this options instance to JSON.
   Map<String, dynamic> toJson() => _$GeneratorOptionsToJson(this);

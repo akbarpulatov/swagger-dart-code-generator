@@ -98,6 +98,7 @@ targets:
 | `generate_first_succeed_response` | `true` | `false` | If request has multiple success responses, first one will be generated. Otherwice - `dynamic` |
 | `multipart_file_type` | `List<int>` | `false` | Type if input parameter of Multipart request |
 | `scalars` | `-` | `{}` | A map of custom types that are used for string properties with a given [format](https://swagger.io/docs/specification/data-models/data-types/#format). See example [here](#overriden-formats-implementation) |
+| `generate_doc_comments` | `false` | `false` | If option is true, the `description` of schemas, properties and enums is written as `///` doc comments. See [Doc comments](#doc-comments). |
 
 
 
@@ -322,5 +323,33 @@ Union types work the same way with `http_client: dio`. Dio specific behaviour:
 
 - A response whose union can be a non-object value (`oneOf: [string, integer]`) is built from the JSON as Dio decoded it, so the JSON text `"42"` gives the string `42`, not the number. A body sent without a JSON content type is still decoded as JSON first when it is valid JSON.
 - Path and query parameters typed as a union without a `discriminator` are sent as their raw JSON value: `Identifier.fromString('a b')` becomes `a%20b` in the path, not the JSON text `"a b"`.
+
+### **Doc comments**
+
+With `generate_doc_comments: true` the `description` texts of the spec become Dart doc comments:
+
+```yaml
+Owner:
+  type: object
+  description: A person who owns animals.
+  properties:
+    id: {type: string, description: Server generated id.}
+```
+
+```dart
+/// A person who owns animals.
+@JsonSerializable(explicitToJson: true)
+class Owner {
+  ...
+  /// Server generated id.
+  @JsonKey(name: 'id')
+  final String? id;
+```
+
+- Model classes, enums and typedefs (array and `anyOf` schemas) get the description of their schema. Classes and enums generated from an inline schema (`Owner$Address`, `OwnerStatus`, `Rows$Item`) get the description of that inline schema, so a property described inline documents both the field and its class or enum.
+- Fields get the description of the property. For a `$ref` it is the description written next to the `$ref` or next to an `allOf` wrapper, for an array the description of the array. The description of the referenced schema is not repeated on the field: it is on the class or enum already.
+- Union classes get the description first, then the comment they always have.
+- Every line of the text gets its own `///`, empty lines inside the text become `///`, trailing spaces and blank lines at the start and end are removed. The text is not changed otherwise, so Markdown shows in the IDE.
+- Service methods are documented as before, with or without the option. Enums generated for request parameters get no doc comment.
 
 Check the [examples](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/tree/master/example) to see how to use it in details.

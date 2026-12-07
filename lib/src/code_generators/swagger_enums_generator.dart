@@ -302,6 +302,7 @@ ${allEnums.map((e) => e.toString()).join('\n')}
         values: enumValues,
         enumNames: enumNames,
         isInteger: isInteger,
+        docComment: generateDocComment(schema.description),
       );
     } else if (schema.items != null) {
       return generateEnumContentIfPossible(schema.items!, enumName);
