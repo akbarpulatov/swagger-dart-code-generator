@@ -1924,8 +1924,6 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   }
 
   Code _getDefaultMetaDataValue(SwaggerRequest swaggerRequest, SwaggerRoot swaggerRoot) {
-    final tagsString = swaggerRequest.tags.map((tag) => '"$tag"').join(', ');
-    final tagsList = tagsString.isNotEmpty ? '[$tagsString]' : '[]';
     final description = formatMethodDescription(swaggerRequest.description);
     final summary = formatMethodDescription(swaggerRequest.summary);
     final security = swaggerRequest.security ?? swaggerRoot.security;
@@ -1934,13 +1932,29 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 const $kSwaggerMetaData(
   ${description.isNotEmpty ? 'description: $description,' : ''}
   ${summary.isNotEmpty ? 'summary: $summary,' : ''}
-  operationId: '${swaggerRequest.operationId}',
-  consumes: ${swaggerRequest.consumes.map((c) => '"$c"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.consumes.map((c) => '"$c"').join(', ')}]'},
-  produces: ${swaggerRequest.produces.map((p) => '"$p"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.produces.map((p) => '"$p"').join(', ')}]'},
-  security: ${security.map((s) => '"$s"').join(', ').isEmpty ? '[]' : '[${security.map((s) => '"$s"').join(', ')}]'},
-  tags: $tagsList,
+  operationId: ${ParameterSerialization.dartString(swaggerRequest.operationId)},
+  consumes: ${_metaDataList(swaggerRequest.consumes)},
+  produces: ${_metaDataList(swaggerRequest.produces)},
+  security: ${_metaDataList(security)},
+  tags: ${_metaDataList(swaggerRequest.tags)},
   deprecated: ${swaggerRequest.deprecated},
 )''');
+  }
+
+  /// [values] as a list of double quoted strings, like `["a", "b"]`.
+  String _metaDataList(List<String> values) {
+    final items = values.map((value) {
+      final escaped = value
+          .replaceAll(r'\', r'\\')
+          .replaceAll('"', r'\"')
+          .replaceAll(r'$', r'\$')
+          .replaceAll('\n', r'\n')
+          .replaceAll('\r', r'\r');
+
+      return '"$escaped"';
+    });
+
+    return '[${items.join(', ')}]';
   }
 }
 
@@ -1973,11 +1987,18 @@ extension on SwaggerResponse {
 }
 
 String formatMethodDescription(String desc) {
-  final formattedDesc = desc.replaceAll("'", "\\'");
+  final formattedDesc = desc
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", "\\'")
+      .replaceAll(r'$', r'\$')
+      .replaceAll('\r', r'\r');
 
-  if (formattedDesc.contains('\n')) {
+  // Dart drops the first line of a ''' string when it is blank.
+  final hasBlankFirstLine = formattedDesc.split('\n').first.trim().isEmpty;
+
+  if (formattedDesc.contains('\n') && !hasBlankFirstLine) {
     return "'''$formattedDesc'''";
   }
 
-  return "'$formattedDesc'";
+  return "'${formattedDesc.replaceAll('\n', r'\n')}'";
 }
