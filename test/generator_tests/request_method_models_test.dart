@@ -11,6 +11,7 @@ const _components = '''
     "Tag": { "type": "object", "properties": { "label": { "type": "string" } } },
     "TagList": { "type": "array", "items": { "\$ref": "#/components/schemas/Tag" } },
     "Numbers": { "type": "array", "items": { "type": "integer" } },
+    "Prices": { "type": "array", "items": { "type": "number" } },
     "Rows": {
       "type": "array",
       "items": { "type": "object", "properties": { "cell": { "type": "string" } } }
@@ -78,9 +79,22 @@ void main() {
         expect(result, containsCode(_registration(r'Rows$Item')));
         expect(result, isNot(contains(r'Tag$Item')));
       },
-      skip:
-          'bug: a parameter referencing a list of inline objects registers '
-          r'`<ResponseType>$Item` instead of the item class',
+    );
+
+    test(
+      'Should not register an item class for a referenced list of numbers',
+      () {
+        final result = _petsService('''
+"get": {
+  "parameters": [
+    { "name": "prices", "in": "query", "schema": { "\$ref": "#/components/schemas/Prices" } }
+  ],
+  $_noContent
+}
+''');
+
+        expect(result, isNot(contains('putIfAbsent')));
+      },
     );
   });
 

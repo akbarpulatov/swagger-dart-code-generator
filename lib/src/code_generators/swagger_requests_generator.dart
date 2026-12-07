@@ -574,8 +574,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           } else {
             final itemsType = schema?.items?.type;
 
-            if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
-              final itemClassName = '${response.replaceAll('?', '')}\$Item';
+            // Only an array of objects gets an item class, `<array name>$Item`.
+            if (itemsType == kObject) {
+              final itemClassName = '${getValidatedClassName(ref.getUnformattedRef())}\$Item';
 
               results.add(itemClassName);
             }
