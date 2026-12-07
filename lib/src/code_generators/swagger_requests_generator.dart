@@ -194,12 +194,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           return;
         }
 
-        if (options.excludePaths.any((excludePath) => RegExp(excludePath).hasMatch(path))) {
-          return;
-        }
-
-        if (options.includePaths.isNotEmpty &&
-            !options.includePaths.any((includePath) => RegExp(includePath).hasMatch(path))) {
+        if (!isOperationIncluded(path, swaggerRequest)) {
           return;
         }
 

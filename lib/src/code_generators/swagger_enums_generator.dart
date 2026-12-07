@@ -159,6 +159,10 @@ ${allEnums.map((e) => e.toString()).join('\n')}
     swaggerRoot.paths.forEach((String path, SwaggerPath swaggerPath) {
       swaggerPath.requests
           .forEach((String requestType, SwaggerRequest swaggerRequest) {
+        if (!isOperationIncluded(path, swaggerRequest)) {
+          return;
+        }
+
         final successResponses = SwaggerRequestsGenerator.getSuccessedResponses(
             responses: swaggerRequest.responses);
 

@@ -80,6 +80,8 @@ targets:
 | `enums_case_sensitive` | `true` | `false` | If value is false, 'enumValue' will be defined like Enum.enumValue even it's json key equals 'ENUMVALUE' |
 | `include_paths` | `[]` | `false` | List<String> of Regex If not empty - includes only paths matching reges |
 | `exclude_paths` | `[]` | `false` | List<String> of Regex If not empty -exclude paths matching reges |
+| `include_tags` | `[]` | `false` | List of tag names. If not empty, only operations that have at least one of these tags are generated. See [Operation filters](#operation-filters). |
+| `exclude_tags` | `[]` | `false` | List of tag names. Operations that have any of these tags are not generated. See [Operation filters](#operation-filters). |
 | `classes_with_nullabe_lists` | [] | `false` | List of regex strings. If class name matches any of regex - list properties will have default value `null`. Otherwise it will be empty list. If you used `use_default_null_for_lists: true`, just set `.*` value for this property and result will be same.  Check [example](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/blob/master/example/build.yaml) for more details |
 | `build_only_models` | `false` | `false` | If option is true, chopper classes will not be generated. |
 | `http_client` | `chopper` | `false` | HTTP client the generated services use: `chopper` or `dio`. Any other value fails the build. See [Dio client](#dio-client). |
@@ -113,6 +115,32 @@ targets:
       - swagger_examples/**
       - swaggers/**
 ```
+
+### **Operation filters**
+
+`include_paths`, `exclude_paths`, `include_tags` and `exclude_tags` choose the operations that get code:
+
+```yaml
+include_tags:
+  - owners
+exclude_tags:
+  - internal
+exclude_paths:
+  - '^/owners/admin'
+```
+
+An operation is generated when:
+
+- its path matches none of `exclude_paths` and, if `include_paths` is not empty, one of `include_paths`. These are regular expressions that may match any part of the path, so anchor them with `^` and `$` when needed.
+- it has none of the `exclude_tags` and, if `include_tags` is not empty, at least one of the `include_tags`.
+
+Details:
+
+- Tags are exact, case-sensitive names, not regular expressions: `owners` does not match `Owners` or `owner`.
+- An operation without tags is skipped when `include_tags` is set. An operation with one tag from `include_tags` and one from `exclude_tags` is skipped.
+- A skipped operation gets no service method (Chopper and Dio), so also no `generatedMapping` entry and no metadata. The classes and enums made only for it are not generated either: its inline response and request body classes (`OwnersGet$Response`, `OwnersPost$RequestBody`) and the enums of its parameters and inline responses (`OwnersGetSort`).
+- Models of `components.schemas` (OpenAPI 3) and `definitions` (Swagger 2) are all still generated, also those that only skipped operations use. The same goes for `components.responses`, `components.requestBodies` and `components.parameters`, and for their enums.
+- With `include_paths` or `exclude_paths` the output differs from earlier versions, which matched these against the HTTP method (`get`, `post`) instead of the path when collecting inline response classes. The response classes of included operations were missing with `include_paths`, and a regular expression that matches `get` removed those of every GET operation: they are generated now. The inline classes and enums of excluded operations were generated: they are not anymore.
 
 ### **Default Value Map for model generation**
 

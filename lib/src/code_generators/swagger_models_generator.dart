@@ -229,15 +229,10 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           return;
         }
 
-        if (options.excludePaths.isNotEmpty &&
-            options.excludePaths.any((exclPath) => RegExp(exclPath).hasMatch(operation))) {
+        if (!isOperationIncluded(key, request)) {
           return;
         }
 
-        if (options.includePaths.isNotEmpty &&
-            !options.includePaths.any((inclPath) => RegExp(inclPath).hasMatch(operation))) {
-          return;
-        }
         final responses = request.responses;
 
         final neededResponse = responses['200'] ?? responses['201'];
@@ -2216,6 +2211,10 @@ $allHashComponents;
     paths.forEach((pathKey, path) {
       path.requests.forEach((requestKey, request) {
         if (!supportedRequestTypes.contains(requestKey)) {
+          return;
+        }
+
+        if (!isOperationIncluded(pathKey, request)) {
           return;
         }
 
