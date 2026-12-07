@@ -120,6 +120,9 @@ class SwaggerDioRequestsHelper {
   /// Builds the concrete private method from the Chopper style private
   /// method (annotated parameters, `swaggerMetaData` last). The
   /// [extraParameters] are inserted before `swaggerMetaData`.
+  ///
+  /// Path and query parameters whose type is one of [unionTypeNames] (union
+  /// classes that keep their raw JSON) are sent as that raw JSON value.
   Method buildPrivateMethod({
     required Method annotatedMethod,
     required List<Parameter> extraParameters,
@@ -129,6 +132,7 @@ class SwaggerDioRequestsHelper {
     required List<String> consumes,
     required Set<String> formDataFileNames,
     required bool isUrlencoded,
+    Set<String> unionTypeNames = const {},
   }) {
     final described = annotatedMethod.optionalParameters
         .map(_describe)
@@ -161,6 +165,7 @@ class SwaggerDioRequestsHelper {
             consumes: consumes,
             formDataFileNames: formDataFileNames,
             isUrlencoded: isUrlencoded,
+            unionTypeNames: unionTypeNames,
           ),
         ),
     );
@@ -251,6 +256,7 @@ class SwaggerDioRequestsHelper {
     required List<String> consumes,
     required Set<String> formDataFileNames,
     required bool isUrlencoded,
+    required Set<String> unionTypeNames,
   }) {
     List<_DescribedParameter> ofKind(String kind) =>
         parameters.where((p) => p.kind == kind).toList();
@@ -326,9 +332,12 @@ class SwaggerDioRequestsHelper {
       final name = p.parameter.name;
       final key = _literal(p.name ?? name);
       if (options.includeNullQueryVars) {
-        return "$key: _dioParameterValue($name) ?? '',";
+        final value = _unionJson(p.parameter, unionTypeNames) ?? name;
+        return "$key: _dioParameterValue($value) ?? '',";
       }
-      return 'if ($name != null) $key: _dioParameterValue($name),';
+      final value =
+          _unionJson(p.parameter, unionTypeNames, nullAware: false) ?? name;
+      return 'if ($name != null) $key: _dioParameterValue($value),';
     }).join();
 
     final headers = headerParameters.map((p) {
@@ -349,7 +358,7 @@ class SwaggerDioRequestsHelper {
     ].join(', ');
 
     final requestArguments = [
-      _pathExpression(path, pathParameters),
+      _pathExpression(path, pathParameters, unionTypeNames),
       if (data != null) 'data: $data',
       if (query.isNotEmpty) 'queryParameters: <String, dynamic>{$query}',
       'cancelToken: $cancelTokenName',
@@ -374,6 +383,7 @@ return $result;
   String _pathExpression(
     String path,
     List<_DescribedParameter> pathParameters,
+    Set<String> unionTypeNames,
   ) {
     final result = StringBuffer("'");
     var index = 0;
@@ -385,8 +395,16 @@ return $result;
         (p) => p.name == match.group(1),
       );
 
+      final unionJson = parameter == null
+          ? null
+          : _unionJson(parameter.parameter, unionTypeNames);
+
       if (parameter == null) {
         result.write(_escape(match.group(0)!));
+      } else if (unionJson != null) {
+        result.write(
+          '\${Uri.encodeComponent(_dioParameterValue($unionJson).toString())}',
+        );
       } else {
         result.write(
           '\${Uri.encodeComponent(${parameter.parameter.name}.toString())}',
@@ -400,6 +418,32 @@ return $result;
     result.write("'");
 
     return result.toString();
+  }
+
+  /// Raw JSON of a [parameter] typed as one of [unionTypeNames] (or a list of
+  /// them), or `null` for other parameters. `toString()` of a union class
+  /// would JSON-encode the value, a string branch would be sent with quotes.
+  /// [nullAware] is `false` where the parameter is known not to be `null`.
+  static String? _unionJson(
+    Parameter parameter,
+    Set<String> unionTypeNames, {
+    bool nullAware = true,
+  }) {
+    final name = parameter.name;
+    final type = _nonNullable(parameter.type?.symbol ?? '');
+    final access = nullAware ? '?.' : '.';
+
+    if (unionTypeNames.contains(type)) {
+      return '$name${access}toJson()';
+    }
+
+    if (type.startsWith('List<') &&
+        type.endsWith('>') &&
+        unionTypeNames.contains(type.substring(5, type.length - 1))) {
+      return '$name${access}map((e) => e.toJson()).toList()';
+    }
+
+    return null;
   }
 
   static String _resultType(String returnTypeName) =>
@@ -529,7 +573,16 @@ dio.Response<ResultType> _dioDecodeResponse<ResultType, Item>(
       data = $jsonDecoder.decode<Item>(jsonDecode(utf8.decode(data)));
     }
   } else {
-    if (data is String) {
+    // A union whose JSON is not always an object (`oneOf: [string, integer]`,
+    // or a union that can be an array itself) is built by its factory from
+    // any JSON value.
+    final factory = $jsonDecoder.factories[Item];
+    final valueFactory =
+        ResultType == Item && factory is Item Function(Object?) ? factory : null;
+
+    // When Dio has decoded JSON already, a String is the value of the union.
+    if (data is String &&
+        !(valueFactory != null && _dioIsJsonResponse(response))) {
       // Dio only decodes JSON when the response has a JSON content type.
       // Decode it here when the server sent JSON without one.
       try {
@@ -538,7 +591,9 @@ dio.Response<ResultType> _dioDecodeResponse<ResultType, Item>(
         // Not JSON, passed to the decoder unchanged.
       }
     }
-    data = $jsonDecoder.decode<Item>(data);
+    data = valueFactory != null
+        ? valueFactory(data)
+        : $jsonDecoder.decode<Item>(data);
   }
 
   return dio.Response<ResultType>(
@@ -552,6 +607,14 @@ dio.Response<ResultType> _dioDecodeResponse<ResultType, Item>(
     headers: response.headers,
   );
 }
+
+// Whether Dio has decoded the response as JSON, as its transformers do.
+// ignore: unused_element
+bool _dioIsJsonResponse(dio.Response<dynamic> response) =>
+    response.requestOptions.responseType == dio.ResponseType.json &&
+    dio.Transformer.isJsonMimeType(
+      response.headers[dio.Headers.contentTypeHeader]?.first,
+    );
 
 // ignore: unused_element
 Object? _dioParameterValue(Object? value) {

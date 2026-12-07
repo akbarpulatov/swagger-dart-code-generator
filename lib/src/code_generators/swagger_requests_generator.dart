@@ -30,6 +30,24 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   late final SwaggerDioRequestsHelper _dioHelper = SwaggerDioRequestsHelper(_options);
 
+  final _wrapperUnionTypeNamesCache = Expando<Set<String>>();
+
+  /// Names of the classes generated for `oneOf` / `anyOf` schemas without a
+  /// discriminator. They keep the raw JSON, which the Dio client sends for
+  /// path and query parameters of these types.
+  Set<String> _wrapperUnionTypeNames(SwaggerRoot root) {
+    return _wrapperUnionTypeNamesCache[root] ??= () {
+      final overriddenNames = options.overridenModels.expand((e) => e.overridenModels).toSet();
+
+      return {...root.definitions, ...?root.components?.schemas}.entries
+          .where((e) => e.value.isUnion && (e.value.discriminator?.propertyName ?? '').isEmpty)
+          .map((e) => getValidatedClassName(e.key.pascalCase))
+          .where((name) => !overriddenNames.contains(name))
+          .map((name) => '$name${options.modelPostfix}')
+          .toSet();
+    }();
+  }
+
   String generate({
     required SwaggerRoot swaggerRoot,
     required String className,
@@ -334,6 +352,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         root: swaggerRoot,
       ),
       isUrlencoded: isUrlencoded,
+      unionTypeNames: _wrapperUnionTypeNames(swaggerRoot),
     );
 
     final publicMethod = _getPublicMethod(

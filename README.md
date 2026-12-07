@@ -318,4 +318,9 @@ What does not become a union class:
 
 A union with a discriminator falls back to the raw JSON class when one of its branches is not a model generated in the same file, for example an overridden model.
 
+Union types work the same way with `http_client: dio`. Dio specific behaviour:
+
+- A response whose union can be a non-object value (`oneOf: [string, integer]`) is built from the JSON as Dio decoded it, so the JSON text `"42"` gives the string `42`, not the number. A body sent without a JSON content type is still decoded as JSON first when it is valid JSON.
+- Path and query parameters typed as a union without a `discriminator` are sent as their raw JSON value: `Identifier.fromString('a b')` becomes `a%20b` in the path, not the JSON text `"a b"`.
+
 Check the [examples](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/tree/master/example) to see how to use it in details.
