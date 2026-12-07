@@ -773,11 +773,7 @@ class $className implements json.JsonConverter<${value.type}, dynamic> {
       typeName = typeName.makeNullable();
     }
 
-    if (requiredProperties.isNotEmpty && !requiredProperties.contains(propertyKey)) {
-      typeName = typeName.makeNullable();
-    }
-
-    if (requiredProperties.isNotEmpty && !requiredProperties.contains(propertyKey)) {
+    if (!requiredProperties.contains(propertyKey)) {
       typeName = typeName.makeNullable();
     }
 

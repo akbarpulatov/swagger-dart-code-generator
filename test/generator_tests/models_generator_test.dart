@@ -406,7 +406,7 @@ void main() {
 
       const className = 'Animals';
       const jsonKeyExpectedResult = "\t@JsonKey(name: 'Animals')\n";
-      const fieldExpectedResult = 'final Pet animals';
+      const fieldExpectedResult = 'final Pet? animals';
       final result = generator.generatePropertiesContent(
         SwaggerRoot.empty,
         map,
@@ -431,7 +431,7 @@ void main() {
 
       const className = 'Animals';
       const jsonKeyExpectedResult = "\t@JsonKey(name: 'with')\n";
-      const fieldExpectedResult = 'final Pet \$with';
+      const fieldExpectedResult = 'final Pet? \$with';
       final result = generator.generatePropertiesContent(
         SwaggerRoot.empty,
         map,

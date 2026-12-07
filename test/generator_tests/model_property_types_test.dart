@@ -390,15 +390,9 @@ void main() {
       );
     });
 
-    test(
-      'Should make an optional property nullable',
-      () {
-        expect(result, containsCode("@JsonKey(name: 'tag') final Tag? tag;"));
-      },
-      skip:
-          'bug: a property with only `originalRef` is not nullable when its '
-          'model has no `required` list',
-    );
+    test('Should make an optional property nullable', () {
+      expect(result, containsCode("@JsonKey(name: 'tag') final Tag? tag;"));
+    });
   });
 
   group('References to list schemas', () {
