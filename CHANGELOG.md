@@ -1,3 +1,32 @@
+# Unreleased
+
+New, all off by default:
+
+* `http_client: dio` generates Dio services instead of Chopper ones
+* Union types for `oneOf`, `anyOf` and `discriminator`
+* `generate_doc_comments` writes spec descriptions as `///` comments
+* `use_schema_default_values` uses the `default` of model properties
+* `use_parameter_default_values` uses the `default` of request parameters
+* `typed_additional_properties` types `additionalProperties` objects as `Map<String, T>`
+* `include_tags` and `exclude_tags` choose operations by tag
+* `service_per_tag` generates one service class per tag
+* `prune_unused_models` and `keep_models` leave out models that no generated operation uses
+* Command line tool: `dart run swagger_dart_code_generator`, with `--check` and `validate`
+* `web_ui/`: a web page that runs the generator in the browser
+
+Fixes:
+
+* Parameter `style`, `explode` and `collectionFormat` are honoured; cookie parameters are generated
+* OpenAPI 3 `servers` gives the default base URL; OPTIONS operations are generated (TRACE for Dio); root `security` is inherited in the metadata
+* `include_paths` and `exclude_paths` are matched against the path for inline classes too
+* `input_urls`: a failed download fails the build, `input_folder` works without a trailing slash, the first build writes the files of downloaded specs, every spec is exported once in `client_index.dart`
+* Chopper with `with_converter: false` compiles
+* Only real model classes are registered in `generatedMapping`; `model_postfix` is used there
+* `$`, quotes and backslashes of spec text are escaped in the generated metadata, paths and base URLs
+* Models: inner classes and enums inherited through several `allOf` levels, `type: "enum"` properties, `originalRef` properties, `model_postfix` in list aliases, converters for lists of scalar references, schemas that only wrap an enum
+* A Swagger 2 response with an array of strings returns `List<String>`
+* Dio decodes responses that refer to a top-level array schema (before: type error)
+
 # 4.1.2
 
 * Updated dependencies
