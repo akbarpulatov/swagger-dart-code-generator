@@ -1,0 +1,4 @@
+# web_ui/ is a separate, unpublished package (the browser front end). Keep
+# all of it out of the archive of swagger_dart_code_generator. This file
+# replaces the .gitignore rules for this directory when pub lists files.
+*

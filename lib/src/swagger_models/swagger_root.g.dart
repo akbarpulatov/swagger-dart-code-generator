@@ -42,6 +42,14 @@ SwaggerRoot _$SwaggerRootFromJson(Map<String, dynamic> json) => SwaggerRoot(
   securityDefinitions: _mapSecurityDefinitions(
     json['securityDefinitions'] as Map<String, dynamic>?,
   ),
+  servers:
+      (json['servers'] as List<dynamic>?)
+          ?.map((e) => SwaggerServer.fromJson(e as Map<String, dynamic>))
+          .toList() ??
+      [],
+  security: json['security'] == null
+      ? []
+      : securityFromJson(json['security'] as List),
 );
 
 Map<String, dynamic> _$SwaggerRootToJson(SwaggerRoot instance) =>
@@ -57,4 +65,6 @@ Map<String, dynamic> _$SwaggerRootToJson(SwaggerRoot instance) =>
       'parameters': instance.parameters,
       'components': instance.components,
       'securityDefinitions': instance.securityDefinitions,
+      'servers': instance.servers,
+      'security': instance.security,
     };

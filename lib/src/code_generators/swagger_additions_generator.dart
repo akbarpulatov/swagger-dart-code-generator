@@ -62,11 +62,15 @@ final Map<Type, Object Function(Map<String, dynamic>)> $mappingVariableName = {}
         ? 'import \'${options.overridenModels.firstWhere((e) => e.fileName == swaggerFileName).importUrl}\';'
         : '';
 
+    // The builder writes client_mapping.dart only with with_converter.
+    final mappingImport =
+        options.withConverter ? "import 'client_mapping.dart';" : '';
+
     final chopperImports = buildOnlyModels
         ? ''
         : '''import 'package:chopper/chopper.dart';
 
-import 'client_mapping.dart';
+$mappingImport
 import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:http/http.dart' show MultipartFile;

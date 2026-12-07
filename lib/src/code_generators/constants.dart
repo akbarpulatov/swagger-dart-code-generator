@@ -56,7 +56,7 @@ const kDeprecatedAnnotation = '@deprecated';
 
 const kDefaultBodyParameter = 'Object';
 const kField = 'Field';
-const kRequestTypeOptions = 'options';
+const kRequestTypeTrace = 'trace';
 const kAdditionalProperties = 'additionalProperties';
 
 const successDescriptions = ['Success', 'OK', 'default response'];
@@ -90,7 +90,16 @@ const kDateTimeType = 'DateTime';
 
 const kDynamic = 'dynamic';
 
-const supportedRequestTypes = ['get', 'post', 'put', 'delete', 'head', 'patch'];
+const supportedRequestTypes = [
+  'get',
+  'post',
+  'put',
+  'delete',
+  'head',
+  'patch',
+  'options',
+  'trace',
+];
 
 const kEnumNames = 'x-enumNames';
 const kEnumVarnames = 'x-enum-varnames';

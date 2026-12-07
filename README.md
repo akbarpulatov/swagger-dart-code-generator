@@ -24,6 +24,8 @@ In general case for each .swagger file three outputs will be created. </br>
 
 <img src="https://raw.githubusercontent.com/epam-cross-platform-lab/swagger-dart-code-generator/master/assets/overview_image.png" width="320" alt="Bloc" />
 
+To try the generator without setting up a project, build the web page in [`web_ui/`](web_ui/README.md) and run it locally: it runs the generator in your browser on a spec you paste or open, shows the generated files and downloads them as a ZIP. The spec never leaves the page.
+
 ## **Installation**
 The generated code uses the following packages in run-time:
 ```yaml
@@ -72,7 +74,7 @@ targets:
 | **`input_folder`** | **`-`** | **`true`** | **Path to folder with .swagger files (for ex. swagger_examples, or lib/swaggers).** |
 | **`output_folder`** | **`-`** | **`true`** | **Path to output folder (for ex. lib/generated).** |
 | `input_urls` | `[]` | `false` | Here you can mention list of files to be downloaded from the internet. You can check [example](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/blob/master/example/build.yaml) of usage. |
-| `with_base_url` | `true` | `false` | If this option is false, generator will ignore base url in swagger file. |
+| `with_base_url` | `true` | `false` | If this option is false, generator will ignore base url in swagger file. The base url is the first `servers` url of an OpenAPI 3 file, with server variables replaced by their defaults and `http://` in front of a relative url, or `http://` + `host` + `basePath` of a Swagger 2 file. |
 | `use_required_attribute_for_headers` | `true` | `false` | If this option is false, generator will not add @required attribute to headers. |
 | `with_converter` | `true` | `false` | If option is true, combination of all mappings will be generated. |
 | `ignore_headers` | `false` | `false` | If option is true, headers will not be generated. |
@@ -80,6 +82,8 @@ targets:
 | `enums_case_sensitive` | `true` | `false` | If value is false, 'enumValue' will be defined like Enum.enumValue even it's json key equals 'ENUMVALUE' |
 | `include_paths` | `[]` | `false` | List<String> of Regex If not empty - includes only paths matching reges |
 | `exclude_paths` | `[]` | `false` | List<String> of Regex If not empty -exclude paths matching reges |
+| `include_tags` | `[]` | `false` | List of tag names. If not empty, only operations that have at least one of these tags are generated. See [Operation filters](#operation-filters). |
+| `exclude_tags` | `[]` | `false` | List of tag names. Operations that have any of these tags are not generated. See [Operation filters](#operation-filters). |
 | `classes_with_nullabe_lists` | [] | `false` | List of regex strings. If class name matches any of regex - list properties will have default value `null`. Otherwise it will be empty list. If you used `use_default_null_for_lists: true`, just set `.*` value for this property and result will be same.  Check [example](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/blob/master/example/build.yaml) for more details |
 | `build_only_models` | `false` | `false` | If option is true, chopper classes will not be generated. |
 | `http_client` | `chopper` | `false` | HTTP client the generated services use: `chopper` or `dio`. Any other value fails the build. See [Dio client](#dio-client). |
@@ -100,6 +104,7 @@ targets:
 | `scalars` | `-` | `{}` | A map of custom types that are used for string properties with a given [format](https://swagger.io/docs/specification/data-models/data-types/#format). See example [here](#overriden-formats-implementation) |
 | `generate_doc_comments` | `false` | `false` | If option is true, the `description` of schemas, properties and enums is written as `///` doc comments. See [Doc comments](#doc-comments). |
 | `use_schema_default_values` | `false` | `false` | If option is true, the `default` of model properties is used for strings, numbers, enums and arrays too, not only for booleans. See [Schema default values](#schema-default-values). |
+| `use_parameter_default_values` | `false` | `false` | If option is true, the `default` of request parameters becomes the default value of the parameters of the generated methods. See [Parameter default values](#parameter-default-values). |
 | `typed_additional_properties` | `false` | `false` | If option is true, objects that only have `additionalProperties` become `Map<String, T>` with the type of the values, and such schemas become typedefs. See [Typed additional properties](#typed-additional-properties). |
 
 
@@ -114,6 +119,32 @@ targets:
       - swagger_examples/**
       - swaggers/**
 ```
+
+### **Operation filters**
+
+`include_paths`, `exclude_paths`, `include_tags` and `exclude_tags` choose the operations that get code:
+
+```yaml
+include_tags:
+  - owners
+exclude_tags:
+  - internal
+exclude_paths:
+  - '^/owners/admin'
+```
+
+An operation is generated when:
+
+- its path matches none of `exclude_paths` and, if `include_paths` is not empty, one of `include_paths`. These are regular expressions that may match any part of the path, so anchor them with `^` and `$` when needed.
+- it has none of the `exclude_tags` and, if `include_tags` is not empty, at least one of the `include_tags`.
+
+Details:
+
+- Tags are exact, case-sensitive names, not regular expressions: `owners` does not match `Owners` or `owner`.
+- An operation without tags is skipped when `include_tags` is set. An operation with one tag from `include_tags` and one from `exclude_tags` is skipped.
+- A skipped operation gets no service method (Chopper and Dio), so also no `generatedMapping` entry and no metadata. The classes and enums made only for it are not generated either: its inline response and request body classes (`OwnersGet$Response`, `OwnersPost$RequestBody`) and the enums of its parameters and inline responses (`OwnersGetSort`).
+- Models of `components.schemas` (OpenAPI 3) and `definitions` (Swagger 2) are all still generated, also those that only skipped operations use. The same goes for `components.responses`, `components.requestBodies` and `components.parameters`, and for their enums.
+- With `include_paths` or `exclude_paths` the output differs from earlier versions, which matched these against the HTTP method (`get`, `post`) instead of the path when collecting inline response classes. The response classes of included operations were missing with `include_paths`, and a regular expression that matches `get` removed those of every GET operation: they are generated now. The inline classes and enums of excluded operations were generated: they are not anymore.
 
 ### **Default Value Map for model generation**
 
@@ -173,6 +204,36 @@ static enums.Color? colorColorNullableFromJson(Object? value) => value == null ?
 - The `default` of the spec wins over `default_values_map`, and for arrays over the empty list and over `classes_with_nullabe_lists`. `default_values_map` still applies to fields without a `default`.
 - A `default` is ignored for `DateTime` fields (`format: date` / `date-time`) and `scalars` types, because json_serializable needs a constant; for objects and maps; for a `$ref` to an array schema; for `anyOf` / `oneOf` properties; and when its JSON type does not fit the field (`default: "18"` on an `integer`).
 
+### **Parameter default values**
+
+With `use_parameter_default_values: true` the `default` of a parameter becomes the default value of that parameter of the generated method, for `http_client: chopper` and `dio`:
+
+```yaml
+parameters:
+  - {name: limit, in: query, schema: {type: integer, default: 20}}
+  - {name: sort, in: query, schema: {type: string, default: name}}
+  - {name: mood, in: query, schema: {$ref: '#/components/schemas/Mood'}} # Mood has default: happy
+  - {name: tags, in: query, schema: {type: array, items: {type: string}, default: [a, b]}}
+  - {name: X-Mode, in: header, schema: {type: string, default: fast}}
+```
+
+```dart
+Future<chopper.Response> petsGet({
+  int? limit = 20,
+  String? sort = 'name',
+  enums.Mood? mood = enums.Mood.happy,
+  List<String>? tags = const <String>['a', 'b'],
+  String? xMode = 'fast',
+})
+```
+
+- `petsGet()` sends `?limit=20&sort=name&mood=happy&tags=a&tags=b` and `X-Mode: fast`. Pass another value to send that instead, or pass `null` to leave the parameter out, as before (with `include_null_query_vars: true` a `null` query value is still sent empty).
+- Only the public method gets the defaults (not the private `_petsGet`), and the parameter types do not change.
+- OpenAPI 3 takes the `default` of the parameter `schema`, or of the schema its `$ref` points to. Swagger 2 takes the `default` of the parameter; the `default` of its `items` is the default of one item and is not used.
+- Strings, integers, numbers, booleans, enums (also the enums generated for inline `enum` parameters) and arrays of these get a default. `number` parameters are `num`, so `default: 1` stays `1`.
+- Query, header, cookie and Swagger 2 `formData` parameters get a default. Required parameters do not (a required Dart parameter can not have a default), nor do body parameters and the fields of OpenAPI 3 `multipart/form-data` and `application/x-www-form-urlencoded` request bodies.
+- A `default` is ignored for `DateTime` parameters and objects, and when its JSON type does not fit the parameter (`default: "20"` on an `integer`). A `default_header_values_map` value wins over the `default` of a header.
+
 ### **Typed additional properties**
 
 Without this option an object property with `additionalProperties` is a `Map<String, dynamic>`, and a schema that only has `additionalProperties` becomes an empty class. With `typed_additional_properties: true` an object with `additionalProperties` and no `properties` gets the type of its values:
@@ -217,7 +278,8 @@ final List<Map<String, int>>? listOfMaps;
   - objects with both `properties` and `additionalProperties` (only the `properties` are generated);
   - enum values (`Map<String, dynamic>`), because json_serializable drops the `enums.` prefix in `Map<String, enums.X>`;
   - `type: object` without `additionalProperties`, schemas without `type: object`, and inline request or response bodies (`Object`);
-  - values that are a `$ref` to an array, map, union or unknown schema, and values with a `scalars` format (`dynamic`).
+  - values that are a `$ref` to an array, map, union or unknown schema, and values with a `scalars` format (`dynamic`);
+  - map items of a top-level array schema, which stay an empty `...$Item` class.
 - Values with `format: date` are written as full ISO strings, as in lists of dates.
 - A `oneOf` / `anyOf` branch that points to such a schema is read as a plain map (`fromMap` / `asMap`), so a union with a `discriminator` and such a branch is no longer a sealed class.
 
@@ -308,8 +370,7 @@ Create a service with `create(...)`, or pass your own `Dio` instance to the cons
 ```dart
 import 'package:dio/dio.dart';
 
-// Swagger 2 files provide a default base url (host + basePath).
-// For OpenAPI 3 files pass baseUrl, or your own Dio instance.
+// Without baseUrl the base url of the spec is used (see `with_base_url`).
 final api = PetService.create(
   baseUrl: Uri.parse('https://petstore.example.com/v2'),
   interceptors: [LogInterceptor()],
@@ -338,6 +399,7 @@ Differences from the Chopper client:
 - `swaggerMetaData` is passed in `Options.extra` (read it in interceptors from `options.extra['swaggerMetaData']`) instead of the Chopper request tag.
 - `cancelToken` and `options` can be passed to every call. The generated method, content type and response type take precedence over `options`. Headers and `extra` are merged with the values from `options`, and generated values win on conflicts. If a spec parameter is already named `cancelToken` or `options`, the added parameter gets a `$` suffix (`cancelToken$`, `options$`).
 - Multipart file parameters accept `List<int>`, a file path (`String`) or a dio `MultipartFile`, depending on `multipart_file_type`.
+- `trace` operations are generated only for Dio. Chopper has no annotation for TRACE requests.
 - `with_converter: false` is not supported, because responses are decoded with the generated `$CustomJsonDecoder`.
 
 ### **Union types (`oneOf`, `anyOf`, `discriminator`)**
@@ -434,5 +496,77 @@ class Owner {
 - Union classes get the description first, then the comment they always have.
 - Every line of the text gets its own `///`, empty lines inside the text become `///`, trailing spaces and blank lines at the start and end are removed. The text is not changed otherwise, so Markdown shows in the IDE.
 - Service methods are documented as before, with or without the option. Enums generated for request parameters get no doc comment.
+
+### **Parameter serialization (`style`, `explode`, `collectionFormat`) and cookies**
+
+Both clients follow OpenAPI 3 `style` / `explode` and Swagger 2 `collectionFormat` of query, path and header parameters, and send `in: cookie` parameters.
+
+```dart
+// ids: style: form, explode: false; filter: style: deepObject; session: in: cookie
+await api.itemsGet(ids: [1, 2, 3], filter: Filter(color: 'red', size: 5), session: 'abc123');
+// Chopper: /items?ids=1%2C2%2C3&filter%5Bcolor%5D=red&filter%5Bsize%5D=5  Cookie: session=abc123
+// Dio:     /items?ids=1,2,3&filter%5Bcolor%5D=red&filter%5Bsize%5D=5      Cookie: session=abc123
+```
+
+What changes for a spec that was generated before:
+
+- Parameters for which the spec states nothing are generated as before, with two exceptions: path arrays and header arrays are always written comma separated now, and cookie parameters, which were left out, are method parameters now.
+- For arrays and primitives, stating a default (`collectionFormat: multi`, `style: form` with `explode: true`, `style: simple`) generates the same code as stating nothing. For objects, a stated `style` or `explode` switches to the serialization described here.
+
+**Query arrays**, `ids = [1, 2, 3]`:
+
+| Spec | Chopper | Dio |
+| --- | --- | --- |
+| `style: form` with `explode: false` (or `explode: false` alone), `collectionFormat: csv` | `ids=1%2C2%2C3` | `ids=1,2,3` |
+| `style: spaceDelimited`, `collectionFormat: ssv` | `ids=1%202%203` | `ids=1%202%203` |
+| `style: pipeDelimited`, `collectionFormat: pipes` | `ids=1%7C2%7C3` | `ids=1%7C2%7C3` |
+| `collectionFormat: tsv` | `ids=1%092%093` | `ids=1%092%093` |
+| `collectionFormat: multi`, `explode: true`, or nothing stated | `ids=1&ids=2&ids=3`, as before | `ids=1&ids=2&ids=3`, as before |
+
+Nothing stated keeps repeated keys also in Swagger 2, whose formal default is `csv`, so that requests of existing clients do not change.
+
+**Query objects** (a `$ref` to an object schema, or an object schema written inline), when `style` or `explode` is stated:
+
+- `style: deepObject`: one key per property, `filter[color]=red&filter[size]=5` (the brackets are percent-encoded on the wire). Nested objects become `filter[a][b]=1`, arrays repeated keys.
+- `style: form` with `explode: true` (its default): the properties are top-level keys, `limit=10&offset=20`.
+- `explode: false`, `spaceDelimited` or `pipeDelimited`: keys and values in one value, joined with the delimiter of the style, `page=limit,10,offset,20` (Chopper encodes the commas, `page=limit%2C10%2Coffset%2C20`).
+
+Null values, null list items and null object properties are left out. With `include_null_query_vars: true` query parameters send them as empty values instead, like all other query parameters: a null list as `ids=`, `[1, null, 3]` as `1,,3`, a null `deepObject` as `filter=`.
+
+**Path parameters**:
+
+- Arrays are written in `simple` style, `/items/3,4,5`, also when the spec states nothing (`simple` is the default). Before, both clients sent the text of the Dart list (`[3, 4, 5]`), which no server reads as an array. Swagger 2 `ssv`, `tsv` and `pipes` write their delimiter percent-encoded (`3%7C4%7C5`).
+- `style: label`: `.5`, `.3,4,5`, with `explode: true` `.3.4.5`.
+- `style: matrix`: `;id=5`, `;id=3,4,5`, with `explode: true` `;id=3;id=4;id=5`.
+- Objects with a stated `style` or `explode`: `R,100,G,200`, with `explode: true` `R=100,G=200` (`.R=100.G=200` for `label`, `;R=100;G=200` for `matrix`).
+
+Every item is percent-encoded with `Uri.encodeComponent` (`['a,b', 'c d']` becomes `a%2Cb,c%20d`). An empty array writes nothing (`;id` with `matrix`); Dio then drops the empty path segment (`/items//x` is sent as `/items/x`), as it does for an empty string. Primitives in `simple` style are sent as before.
+
+**Header parameters**: arrays are joined with `,` (Swagger 2: the delimiter of `collectionFormat`), `X-Ids: 1,2,3`, also when the spec states nothing. Before, the generated code for header arrays either did not compile (an `Iterable<String>?` was passed to a `String?` parameter) or sent the text of the Dart list. Objects with a stated `style` or `explode` are sent as `R,100,G,200`, with `explode: true` as `R=100,G=200`. Items are not escaped, so an item that contains the delimiter can not be told from two items. Other headers are sent as before.
+
+**Cookie parameters** are method parameters like the others (`required` when the spec says so, also with `ignore_headers: true`). All cookies that are not null are sent in one `Cookie` header, `Cookie: session=abc123; theme=dark`.
+
+- Only characters a cookie value can not carry are percent-encoded (space, `"`, `,`, `;`, `\`, control and non-ASCII characters), and `%` itself: `a b;c` becomes `a%20b%3Bc`, base64 text like `abc+/=` is sent unchanged.
+- Arrays and objects are written comma separated (`3,4,5`, `R,100,G,200`), also with `explode: true`, which a `Cookie` header can not express.
+- An existing `Cookie` header is merged: its pairs are kept, except those with the name of a sent cookie, and the generated cookies come last (`a=1; session=old` and `session: 'new'` give `a=1; session=new`). With Chopper the existing header is a `Cookie` header parameter of the operation (from the spec or `additional_headers`). With Dio it is the `Cookie` header (name compared case-insensitively) of the client's `BaseOptions.headers`, of the per-call `options.headers` and of a `Cookie` header parameter, the last one that has a value.
+- Interceptors run after the generated method, in both clients: a `Cookie` header set by an interceptor replaces the generated one, unless the interceptor merges the two itself.
+
+Differences between the clients:
+
+- Chopper percent-encodes a query value as a whole, delimiter included: `ids=1%2C2%2C3`, `tags=a%2Cb%2Cc%20d`. A server can not tell an item that contains the delimiter from two items. Dio writes the comma literally and encodes each item: `tags=a%2Cb,c+d`.
+- Dio writes a space in a query value as `+`, Chopper as `%20`.
+- With Chopper the conversions happen in the public method: the private method gets the final `String` for joined query, path and header values, one `@QueryMap()` parameter for all `deepObject` and exploded `form` objects, and one `@Header('Cookie')` parameter for all cookies (named `queryMap` and `cookie`, with a `$` suffix when a spec parameter already has that name). A property of an exploded `form` object replaces a query parameter of the same name.
+
+An object schema written inline is typed `Map<String, dynamic>` (it was `Object`) when the parameter is serialized this way or is a cookie. A `$ref` keeps its model class, and models are sent through their `toJson()`. A model without `toJson()` (see `generate_to_json_for`) is sent as its `toString()`.
+
+Not supported:
+
+- `allowReserved`, and parameters described with `content` instead of `schema`.
+- `collectionFormat` of Swagger 2 `formData` parameters and of nested `items`.
+- `deepObject` for arrays (repeated keys, as before). Nesting inside `deepObject` is not defined by OpenAPI.
+- `spaceDelimited` / `pipeDelimited` with `explode: true`, which OpenAPI does not define: sent as before (repeated keys for arrays).
+- A query parameter with a `style` that is not a query style is sent as before. Path and header parameters fall back to `simple`.
+- Exploded arrays and objects in cookies (sent comma separated).
+- No model class is generated for an object schema written inline in a parameter.
 
 Check the [examples](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/tree/master/example) to see how to use it in details.

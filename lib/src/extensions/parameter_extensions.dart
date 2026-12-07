@@ -5,6 +5,7 @@ extension ParameterExtension on Parameter {
     Reference? type,
     List<Expression>? annotations,
     String? name,
+    Code? defaultTo,
   }) =>
       Parameter(
         (p) => p
@@ -13,7 +14,7 @@ extension ParameterExtension on Parameter {
           ..required = required
           ..type = type ?? this.type
           ..named = named
-          ..defaultTo = defaultTo
+          ..defaultTo = defaultTo ?? this.defaultTo
           ..annotations.addAll(annotations ?? this.annotations),
       );
 }

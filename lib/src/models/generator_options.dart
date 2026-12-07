@@ -27,6 +27,8 @@ class GeneratorOptions {
     this.includePaths = const [],
     this.importPaths = const [],
     this.excludePaths = const [],
+    this.includeTags = const [],
+    this.excludeTags = const [],
     this.inputUrls = const [],
     this.nullableModels = const [],
     this.cutFromModelNames = '',
@@ -45,6 +47,7 @@ class GeneratorOptions {
     this.httpClient = HttpClientType.chopper,
     this.generateDocComments = false,
     this.useSchemaDefaultValues = false,
+    this.useParameterDefaultValues = false,
     this.typedAdditionalProperties = false,
   });
 
@@ -88,6 +91,12 @@ class GeneratorOptions {
   final String customReturnType;
   final List<String> excludePaths;
 
+  /// Generate only operations that have at least one of these tags.
+  final List<String> includeTags;
+
+  /// Skip operations that have any of these tags.
+  final List<String> excludeTags;
+
   @JsonKey(defaultValue: <CustomAnnotationMap>[])
   final List<CustomAnnotationMap> customAnnotations;
 
@@ -101,6 +110,10 @@ class GeneratorOptions {
   /// Use the `default` of model properties as `@JsonKey(defaultValue: ...)`
   /// for every type that has a constant literal, not only for booleans.
   final bool useSchemaDefaultValues;
+
+  /// Use the `default` of query, header, cookie and form parameters as the
+  /// default value of the parameters of the generated methods.
+  final bool useParameterDefaultValues;
 
   /// Type objects that only have `additionalProperties` as
   /// `Map<String, T>`, with `T` the type of the values.

@@ -121,24 +121,26 @@ void main() {
       expect(withoutToString, isNot(contains("import 'dart:convert';")));
     });
 
-    test(
-      'Should not import client_mapping.dart without with_converter',
-      () {
-        final result = _imports(
-          GeneratorOptions(
-            inputFolder: '',
-            outputFolder: '',
-            withConverter: false,
-          ),
-        );
+    test('Should not import client_mapping.dart without with_converter', () {
+      final result = _imports(
+        GeneratorOptions(
+          inputFolder: '',
+          outputFolder: '',
+          withConverter: false,
+        ),
+      );
 
-        // The builder writes client_mapping.dart only with with_converter.
-        expect(result, isNot(contains("import 'client_mapping.dart';")));
-      },
-      skip:
-          'bug: with_converter: false in Chopper mode does not compile, '
-          'the service imports client_mapping.dart that is not generated',
-    );
+      // The builder writes client_mapping.dart only with with_converter.
+      expect(result, isNot(contains("import 'client_mapping.dart';")));
+    });
+
+    test('Should import client_mapping.dart with with_converter', () {
+      final result = _imports(
+        GeneratorOptions(inputFolder: '', outputFolder: ''),
+      );
+
+      expect(result, contains("import 'client_mapping.dart';"));
+    });
   });
 
   group('JSON converter', () {

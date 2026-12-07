@@ -2,6 +2,7 @@ import 'package:code_builder/code_builder.dart';
 import 'package:collection/collection.dart';
 import 'package:recase/recase.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/enum_model.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/parameter_serialization.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_dio_requests_helper.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_generator_base.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_models_generator.dart';
@@ -30,6 +31,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   late final SwaggerDioRequestsHelper _dioHelper = SwaggerDioRequestsHelper(_options);
 
+  /// Run-time helpers needed by parameters with a stated serialization or
+  /// cookie parameters, emitted after the service class.
+  final _serializationHelpers = SerializationHelpers();
+
+  /// Spec defaults of parameters, used by the public methods only. Keyed by
+  /// the parameter annotation, like [parameterSerializations].
+  final _parameterDefaults = Expando<Code>('parameterDefault');
+
   final _wrapperUnionTypeNamesCache = Expando<Set<String>>();
 
   /// Names of the classes generated for `oneOf` / `anyOf` schemas without a
@@ -48,27 +57,26 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }();
   }
 
-  final _typedMapNamesCache = Expando<Set<String>>();
+  /// Names of the typedefs generated for [isTypedMap] schemas, set by
+  /// [generate]. They are decoded by a `...FromJson` function, a typedef has
+  /// no `fromJsonFactory`.
+  Set<String> _typedMapNames = {};
 
-  /// Names of the typedefs generated for [isTypedMap] schemas. They are
-  /// decoded by a `...FromJson` function, a typedef has no `fromJsonFactory`.
-  Set<String> _typedMapNames(SwaggerRoot root) {
-    return _typedMapNamesCache[root] ??= () {
-      final overriddenNames = options.overridenModels.expand((e) => e.overridenModels).toSet();
-      final responses = root.components?.responses ?? {};
-      final schemas = {
-        ...root.definitions,
-        ...?root.components?.schemas,
-        for (final MapEntry(:key, :value) in responses.entries) '$key\$$kResponse': value,
-      };
+  Set<String> _getTypedMapNames(SwaggerRoot root) {
+    final overriddenNames = options.overridenModels.expand((e) => e.overridenModels).toSet();
+    final responses = root.components?.responses ?? {};
+    final schemas = {
+      ...root.definitions,
+      ...?root.components?.schemas,
+      for (final MapEntry(:key, :value) in responses.entries) '$key\$$kResponse': value,
+    };
 
-      return schemas.entries
-          .where((e) => isTypedMap(e.value))
-          .map((e) => getValidatedClassName(e.key.pascalCase))
-          .where((name) => !overriddenNames.contains(name))
-          .map((name) => '$name${options.modelPostfix}')
-          .toSet();
-    }();
+    return schemas.entries
+        .where((e) => isTypedMap(e.value))
+        .map((e) => getValidatedClassName(e.key.pascalCase))
+        .where((name) => !overriddenNames.contains(name))
+        .map((name) => '$name${options.modelPostfix}')
+        .toSet();
   }
 
   String generate({
@@ -81,13 +89,24 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       _dioHelper.validateOptions();
     }
 
+    _serializationHelpers.clear();
+    _typedMapNames = _getTypedMapNames(swaggerRoot);
+
     final service = _generateService(swaggerRoot, allEnums, className, fileName);
 
+    final String result;
+
     if (_isDio) {
-      return '${service.accept(DartEmitter())}\n${SwaggerDioRequestsHelper.helpers}';
+      result = '${service.accept(DartEmitter())}\n${SwaggerDioRequestsHelper.helpers}';
+    } else {
+      result = service.accept(DartEmitter()).toString();
     }
 
-    return service.accept(DartEmitter()).toString();
+    if (_serializationHelpers.isEmpty) {
+      return result;
+    }
+
+    return '$result\n${_serializationHelpers.source}';
   }
 
   Class _generateService(
@@ -101,16 +120,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     if (_isDio) {
       return _dioHelper.buildService(
         className: className,
-        host: swaggerRoot.host,
-        basePath: swaggerRoot.basePath,
+        defaultBaseUrl: _getDefaultBaseUrl(swaggerRoot),
         methods: allMethodsContent,
       );
     }
 
     final chopperClient = getChopperClientContent(
       className,
-      swaggerRoot.host,
-      swaggerRoot.basePath,
+      _getDefaultBaseUrl(swaggerRoot),
     );
 
     return Class(
@@ -198,16 +215,13 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     swaggerRoot.paths.forEach((String path, SwaggerPath swaggerPath) {
       swaggerPath.requests.forEach((String requestType, SwaggerRequest swaggerRequest) {
-        if (requestType.toLowerCase() == kRequestTypeOptions) {
+        // Chopper has no TRACE annotation and its `Method` annotation is
+        // sealed, so TRACE operations are generated for Dio only.
+        if (requestType.toLowerCase() == kRequestTypeTrace && !_isDio) {
           return;
         }
 
-        if (options.excludePaths.any((excludePath) => RegExp(excludePath).hasMatch(path))) {
-          return;
-        }
-
-        if (options.includePaths.isNotEmpty &&
-            !options.includePaths.any((includePath) => RegExp(includePath).hasMatch(path))) {
+        if (!isOperationIncluded(path, swaggerRequest)) {
           return;
         }
 
@@ -306,7 +320,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             ..named = true
             ..required = false
             ..type = Reference(kSwaggerMetaData)
-            ..defaultTo = _getDefaultMetaDataValue(swaggerRequest),
+            ..defaultTo = _getDefaultMetaDataValue(swaggerRequest, swaggerRoot),
         );
 
         if (_isDio) {
@@ -327,16 +341,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           return;
         }
 
-        final privateMethod = _getPrivateMethod(
-          (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
+        methods.addAll(
+          _getChopperMethods(
+            method: method,
+            metaDataParameter: metaDataParameter,
+            allModels: allModels,
+            isDeprecated: swaggerRequest.deprecated,
+          ),
         );
-        final publicMethod = _getPublicMethod(
-          method,
-          allModels,
-          swaggerRequest.deprecated,
-          _typedMapNames(swaggerRoot),
-        );
-        methods.addAll([publicMethod, privateMethod]);
       });
     });
 
@@ -381,6 +393,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ),
       isUrlencoded: isUrlencoded,
       unionTypeNames: _wrapperUnionTypeNames(swaggerRoot),
+      serializationHelpers: _serializationHelpers,
     );
 
     final publicMethod = _getPublicMethod(
@@ -391,13 +404,174 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ),
       allModels,
       swaggerRequest.deprecated,
-      _typedMapNames(swaggerRoot),
     );
 
     return [publicMethod, privateMethod];
   }
 
+  /// Public and private method of one operation for `http_client: chopper`.
+  ///
+  /// Values of parameters with a serialization (see [ParameterSerialization])
+  /// are converted in the public method, the private method receives the
+  /// final values: a `String` for joined query values, path and header
+  /// values, one `@QueryMap` for query objects and one `Cookie` header for
+  /// all cookies.
+  List<Method> _getChopperMethods({
+    required Method method,
+    required Parameter metaDataParameter,
+    required List<String> allModels,
+    required bool isDeprecated,
+  }) {
+    final privateMethod = _getPrivateMethod(
+      (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
+    );
+
+    if (method.optionalParameters.every((p) => serializationOf(p) == null)) {
+      final publicMethod = _getPublicMethod(method, allModels, isDeprecated);
+      return [publicMethod, privateMethod];
+    }
+
+    final privateParameters = privateMethod.optionalParameters.toList();
+    final metaData = privateParameters.removeLast();
+    final keepNulls = options.includeNullQueryVars;
+    final helpers = _serializationHelpers;
+
+    final parameters = <Parameter>[];
+    final arguments = <(String, String)>[];
+    final queryObjects = <String>[];
+    final cookies = <String, String>{};
+    // Header parameters named `Cookie` (the spec and additional_headers can
+    // both declare one). Chopper sends the last one that is not null.
+    final cookieHeaderIndexes = <int>[];
+
+    for (final (index, parameter) in method.optionalParameters.indexed) {
+      final privateParameter = privateParameters[index];
+      final name = privateParameter.name;
+      final value = _publicArgumentValue(parameter);
+      final serialization = serializationOf(parameter);
+
+      if (serialization == null) {
+        if (_isCookieHeader(parameter)) {
+          cookieHeaderIndexes.add(parameters.length);
+        }
+        parameters.add(privateParameter);
+        arguments.add((name, value));
+        continue;
+      }
+
+      switch (serialization.kind) {
+        case SerializationKind.queryList:
+          parameters.add(privateParameter.copyWith(type: Reference('String?')));
+          arguments.add((name, serialization.listCall(value, helpers, keepNulls: keepNulls)));
+        case SerializationKind.header:
+          if (_isCookieHeader(parameter)) {
+            cookieHeaderIndexes.add(parameters.length);
+          }
+          parameters.add(privateParameter.copyWith(type: Reference('String?')));
+          arguments.add((name, serialization.listCall(value, helpers)));
+        case SerializationKind.path:
+          parameters.add(privateParameter.copyWith(type: Reference('String?')));
+          arguments.add((name, serialization.pathCall(value, helpers)));
+        case SerializationKind.queryObject:
+          queryObjects.add(serialization.queryObjectSpread(value, helpers, keepNulls: keepNulls));
+        case SerializationKind.cookie:
+          // The same cookie declared twice (operation and path level): the
+          // first one, of the operation, wins when it has a value.
+          cookies.update(
+            serialization.name,
+            (first) => '($first) ?? ($value)',
+            ifAbsent: () => value,
+          );
+      }
+    }
+
+    final addedParameters = [
+      if (queryObjects.isNotEmpty)
+        Parameter(
+          (p) => p
+            ..name = 'queryMap'
+            ..named = true
+            ..type = Reference('Map<String, dynamic>?')
+            ..annotations.add(refer('QueryMap').call([])),
+        ),
+      if (cookies.isNotEmpty && cookieHeaderIndexes.isEmpty)
+        Parameter(
+          (p) => p
+            ..name = 'cookie'
+            ..named = true
+            ..type = Reference('String?')
+            ..annotations.add(refer(kHeader.pascalCase).call([literalString('Cookie')])),
+        ),
+    ];
+
+    final allParameters = [...parameters, ...addedParameters].distinctParameters();
+    final addedNames = allParameters.skip(parameters.length).map((p) => p.name).iterator;
+
+    if (queryObjects.isNotEmpty) {
+      addedNames.moveNext();
+      arguments.add((addedNames.current, '<String, dynamic>{${queryObjects.join(', ')}}'));
+    }
+
+    if (cookies.isNotEmpty) {
+      if (cookieHeaderIndexes.isNotEmpty) {
+        // A Cookie header of the spec is merged with the cookies. The merged
+        // value goes to the last Cookie header parameter, the one Chopper
+        // sends, and starts from the last one that has a value.
+        final values = cookieHeaderIndexes.reversed.map((index) => arguments[index].$2).toList();
+        final existing = values.length == 1
+            ? values.single
+            : values.map((e) => '($e)').join(' ?? ');
+        final index = cookieHeaderIndexes.last;
+
+        arguments[index] = (
+          arguments[index].$1,
+          ParameterSerialization.cookieCall(cookies, helpers, existing),
+        );
+      } else {
+        addedNames.moveNext();
+        arguments.add((addedNames.current, ParameterSerialization.cookieCall(cookies, helpers)));
+      }
+    }
+
+    return [
+      _getPublicMethod(
+        method,
+        allModels,
+        isDeprecated,
+        arguments: arguments.map((e) => '${e.$1} : ${e.$2}'),
+      ),
+      privateMethod.rebuild(
+        (m) => m.optionalParameters
+          ..clear()
+          ..addAll([...allParameters, metaData]),
+      ),
+    ];
+  }
+
+  /// Whether [parameter] is a header parameter named `Cookie`.
+  static bool _isCookieHeader(Parameter parameter) {
+    final annotation = parameter.annotations.firstOrNull;
+
+    if (annotation is! InvokeExpression) {
+      return false;
+    }
+
+    final target = annotation.target;
+    final argument = annotation.positionalArguments.firstOrNull;
+
+    return target is Reference &&
+        target.symbol == kHeader.pascalCase &&
+        argument is LiteralExpression &&
+        argument.literal.toLowerCase() == "'cookie'";
+  }
+
   List<String> _getAllMethodModels(SwaggerRoot root, SwaggerRequest request, String response) {
+    // generatedMapping lives in client_mapping.dart, which the builder writes
+    // only with with_converter.
+    if (!options.withConverter) {
+      return [];
+    }
+
     final results = <String>[];
 
     ///Models from parameters
@@ -417,13 +591,15 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
               continue;
             }
 
-            final itemType = getValidatedClassName(ref.getUnformattedRef());
+            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
             results.add(itemType);
           } else {
             final itemsType = schema?.items?.type;
 
-            if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
-              final itemClassName = '${response.replaceAll('?', '')}\$Item';
+            // Only an array of objects gets an item class, `<array name>$Item`.
+            if (itemsType == kObject) {
+              final arrayName = getValidatedClassName(ref.getUnformattedRef());
+              final itemClassName = '$arrayName\$Item${options.modelPostfix}';
 
               results.add(itemClassName);
             }
@@ -434,7 +610,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           continue;
         }
 
-        results.add(ref.getRef());
+        results.add(ref.getRef() + options.modelPostfix);
       }
     }
 
@@ -450,7 +626,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       if (schema?.type == kArray) {
         if (schema?.items?.ref.isNotEmpty == true) {
           final ref = schema!.items!.ref;
-          final itemType = getValidatedClassName(ref.getUnformattedRef());
+          final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
           results.add(itemType);
         } else {
           final itemsType = schema?.items?.type ?? '';
@@ -478,13 +654,16 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         if (schema?.type == kArray) {
           if (schema?.items?.ref.isNotEmpty == true) {
             final ref = schema!.items!.ref;
-            final itemType = getValidatedClassName(ref.getUnformattedRef());
+            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
             results.add(itemType);
           } else {
             final itemsType = schema?.items?.type;
 
             if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
-              final itemClassName = '$response\$Item';
+              // The item class is named after the array, not after the
+              // response type, which can have the postfix.
+              final arrayName = getValidatedClassName(responseRef.getUnformattedRef());
+              final itemClassName = '$arrayName\$Item${options.modelPostfix}';
 
               results.add(itemClassName);
             }
@@ -503,7 +682,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       } else if (successResponse.content?.schema?.properties.isNotEmpty == true) {
         results.add(response);
       } else if (successResponse.content?.schema?.items?.properties.isNotEmpty == true) {
-        final itemClassName = '$response\$Item';
+        final itemClassName = '$response\$Item${options.modelPostfix}';
 
         results.add(itemClassName);
       } else if (successResponse.content?.schema?.allOf.isNotEmpty == true &&
@@ -534,7 +713,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         }
       }
 
-      if (p.annotations.first.code.toString().contains('symbol=Header')) {
+      // Header values with a serialization are converted later.
+      if (p.annotations.first.code.toString().contains('symbol=Header') &&
+          serializationOf(p) == null) {
         if (p.type?.symbol?.startsWith('List<') == true) {
           result = result.copyWith(type: Reference('Iterable<String>?'));
         }
@@ -566,13 +747,17 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     );
   }
 
+  /// [arguments] of the call of the private method, by default every
+  /// parameter is passed with [_publicArgumentValue].
   Method _getPublicMethod(
     Method method,
     List<String> allModels,
-    bool isDeprecated,
-    Set<String> typedMapNames,
-  ) {
-    final parameters = method.optionalParameters.map((p) => p.copyWith(annotations: []));
+    bool isDeprecated, {
+    Iterable<String>? arguments,
+  }) {
+    final parameters = method.optionalParameters.map(
+      (p) => p.copyWith(annotations: [], defaultTo: _parameterDefaultOf(p)),
+    );
 
     return Method(
       (m) => m
@@ -585,46 +770,65 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           method.optionalParameters,
           method.name!,
           allModels,
-          typedMapNames,
+          arguments: arguments,
         ),
     );
+  }
+
+  /// The spec default of [p] (`use_parameter_default_values`), `null` when
+  /// it has none.
+  Code? _parameterDefaultOf(Parameter p) {
+    final annotation = p.annotations.firstOrNull;
+
+    return annotation == null ? null : _parameterDefaults[annotation];
+  }
+
+  /// Value of the public parameter [p] passed to the private method.
+  String _publicArgumentValue(Parameter p) {
+    if (p.type!.symbol!.startsWith('enums.')) {
+      return '${p.name}?.value?.toString()';
+    }
+
+    // Header values with a serialization are joined by a run-time helper.
+    if (p.annotations.firstOrNull?.code.toString().contains('symbol=Header') == true &&
+        serializationOf(p) == null) {
+      if (p.type?.symbol?.startsWith('List<') == true) {
+        return '${p.name}?.map((e) => e.toString())';
+      }
+      return '${p.name}?.toString()';
+    }
+
+    if (p.type!.symbol!.startsWith('List<enums.')) {
+      final typeName = p.type!.symbol!;
+      final name = typeName.substring(11, typeName.length - 2).camelCase;
+
+      // The ListToJson functions return an empty list for null. A parameter
+      // with a serialization must stay null, or an optional header or cookie
+      // would be sent with an empty value.
+      if (serializationOf(p) != null) {
+        return '${p.name} == null ? null : ${name}ListToJson(${p.name})';
+      }
+
+      return '${name}ListToJson(${p.name})';
+    }
+
+    return p.name;
   }
 
   Code _generatePublicMethodCode(
     Iterable<Parameter> parameters,
     String publicMethodName,
-    List<String> allModels,
-    Set<String> typedMapNames,
-  ) {
-    final parametersListString = parameters
-        .map((p) {
-          if (p.type!.symbol!.startsWith('enums.')) {
-            return '${p.name} : ${p.name}?.value?.toString()';
-          }
-
-          if (p.annotations.firstOrNull?.code.toString().contains('symbol=Header') == true) {
-            if (p.type?.symbol?.startsWith('List<') == true) {
-              return '${p.name} : ${p.name}?.map((e) => e.toString())';
-            }
-            return '${p.name} : ${p.name}?.toString()';
-          }
-
-          if (p.type!.symbol!.startsWith('List<enums.')) {
-            final typeName = p.type!.symbol!;
-            final name = typeName.substring(11, typeName.length - 2).camelCase;
-
-            return '${p.name} : ${name}ListToJson(${p.name})';
-          }
-
-          return '${p.name} : ${p.name}';
-        })
-        .join(', ');
+    List<String> allModels, {
+    Iterable<String>? arguments,
+  }) {
+    final parametersListString =
+        (arguments ?? parameters.map((p) => '${p.name} : ${_publicArgumentValue(p)}')).join(', ');
 
     var allModelsString = '';
 
     allModels.toSet().forEach((model) {
       final validatedName = getValidatedClassName(model);
-      final factory = typedMapNames.contains(validatedName)
+      final factory = _typedMapNames.contains(validatedName)
           ? '${validatedName.camelCase}FromJson'
           : '$validatedName.fromJsonFactory';
       allModelsString += 'generatedMapping.putIfAbsent($validatedName, () => $factory);\n';
@@ -876,7 +1080,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     definedParameters.addAll(root.parameters);
     definedParameters.addAll(root.components?.parameters ?? {});
 
-    final securityParameters = swaggerRequest.security
+    // Only the operation's own security adds parameters. The global security
+    // would add new parameters to methods that existing users already call.
+    final securityParameters = (swaggerRequest.security ?? [])
         .map((e) => root.securityDefinitions[e])
         .nonNulls;
 
@@ -891,9 +1097,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ...additionalHeaders,
     ].map((par) => definedParameters[par.ref.split('/').last] ?? par).toList();
 
+    final schemas = root.allSchemas;
+
     final result = parameters
         .where((swaggerParameter) => ignoreHeaders ? swaggerParameter.inParameter != kHeader : true)
-        .where((swaggerParameter) => swaggerParameter.inParameter != kCookie)
         .where((swaggerParameter) => swaggerParameter.inParameter.isNotEmpty)
         .map((swaggerParameter) {
           final isRequired =
@@ -901,24 +1108,47 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
               _getHeaderDefaultValue(swaggerParameter) == null &&
               swaggerParameter.inParameter != kHeader;
 
+          // Cookie parameters, `style` / `explode` and `collectionFormat`.
+          final annotation = _getParameterAnnotation(swaggerParameter);
+          final serialization = ParameterSerialization.resolve(swaggerParameter, schemas);
+
+          if (serialization != null) {
+            parameterSerializations[annotation] = serialization;
+          }
+
+          var typeName = _getParameterTypeName(
+            parameter: swaggerParameter,
+            path: path,
+            requestType: requestType,
+            definedParameters: definedParameters,
+            modelPostfix: modelPostfix,
+            allEnums: allEnums,
+            root: root,
+          );
+
+          if (serialization?.isInlineObject == true) {
+            typeName = 'Map<String, dynamic>';
+          }
+
+          final defaultValue = _getParameterDefaultValue(
+            swaggerParameter,
+            typeName,
+            root,
+            allEnums,
+          );
+
+          if (defaultValue != null) {
+            _parameterDefaults[annotation] = defaultValue;
+          }
+
           return Parameter(
             (p) => p
               ..name = swaggerParameter.name.asParameterName()
               ..named = true
               ..required = isRequired
-              ..type = Reference(
-                _getParameterTypeName(
-                  parameter: swaggerParameter,
-                  path: path,
-                  requestType: requestType,
-                  definedParameters: definedParameters,
-                  modelPostfix: modelPostfix,
-                  allEnums: allEnums,
-                  root: root,
-                ).makeNullable(),
-              )
+              ..type = Reference(typeName.makeNullable())
               ..named = true
-              ..annotations.add(_getParameterAnnotation(swaggerParameter))
+              ..annotations.add(annotation)
               ..defaultTo = _getHeaderDefaultValue(swaggerParameter),
           );
         })
@@ -1191,6 +1421,61 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return null;
   }
 
+  /// The spec `default` of [parameter] as a constant of [typeName], `null`
+  /// when `use_parameter_default_values` is off or there is no such constant.
+  Code? _getParameterDefaultValue(
+    SwaggerRequestParameter parameter,
+    String typeName,
+    SwaggerRoot root,
+    List<EnumModel> allEnums,
+  ) {
+    // Required parameters are left alone: a required Dart parameter can not
+    // have a default. A default_header_values_map value is the default already.
+    if (!options.useParameterDefaultValues ||
+        parameter.isRequired ||
+        parameter.inParameter == kBody ||
+        _getHeaderDefaultValue(parameter) != null) {
+      return null;
+    }
+
+    final schema = parameter.schema;
+    final value =
+        parameter.defaultValue ??
+        schema?.defaultValue ??
+        root.allSchemas[schema?.ref.getUnformattedRef()]?.defaultValue;
+
+    final literal = _defaultLiteral(typeName.replaceAll('?', ''), value, allEnums);
+
+    return literal == null ? null : Code(literal);
+  }
+
+  /// Constant of the type [typeName] for the spec default [value], `null`
+  /// when the value does not fit the type or the type has no constants.
+  String? _defaultLiteral(String typeName, Object? value, List<EnumModel> allEnums) {
+    if (typeName.startsWith('List<') && value is List) {
+      final itemType = typeName.substring(5, typeName.length - 1);
+      final items = value.map((item) => _defaultLiteral(itemType, item, allEnums)).toList();
+
+      return items.contains(null) ? null : 'const <$itemType>[${items.join(', ')}]';
+    }
+
+    // `null` means no default, also for an enum with a `null` member.
+    if (typeName.startsWith('enums.') && value != null) {
+      final enumModel = allEnums.firstWhereOrNull((e) => e.name == typeName.substring(6));
+      final fieldName = enumModel?.fieldName('$value');
+
+      return fieldName == null ? null : '$typeName.$fieldName';
+    }
+
+    return switch (typeName) {
+      'String' when value is String => ParameterSerialization.dartString(value),
+      'int' when value is int => '$value',
+      'num' when value is num => '$value',
+      'bool' when value is bool => '$value',
+      _ => null,
+    };
+  }
+
   String _getRequestMethodName({
     required SwaggerRequest swaggerRequest,
     required String path,
@@ -1249,6 +1534,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
       if (mappedArrayType == null) {
         return null;
+      }
+
+      // Arrays of `object` and arrays without an item type keep their
+      // `List<dynamic>`: user code may call members on the items.
+      if (arrayType == kString) {
+        return mappedArrayType.asList();
       }
 
       return _mapParameterName(mappedArrayType, '', modelPostfix).asList();
@@ -1490,9 +1781,32 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return '';
   }
 
-  String getChopperClientContent(String className, String host, String basePath) {
+  /// Base URL that `create()` uses when it gets none: the first OpenAPI 3
+  /// server, or `host` and `basePath` of a Swagger 2 spec.
+  String _getDefaultBaseUrl(SwaggerRoot root) {
+    final server = root.servers.firstOrNull;
+
+    if (server == null) {
+      return 'http://${root.host}${root.basePath}';
+    }
+
+    var url = server.url;
+    server.variables.forEach((name, variable) {
+      url = url.replaceAll('{$name}', variable.defaultValue);
+    });
+
+    // A relative server URL such as '/api' gets 'http://' in front, as a
+    // Swagger 2 spec with a basePath and no host does.
+    if (!url.contains('://')) {
+      return 'http://$url';
+    }
+
+    return url;
+  }
+
+  String getChopperClientContent(String className, String defaultBaseUrl) {
     final baseUrlString = options.withBaseUrl
-        ? "baseUrl:  baseUrl ?? Uri.parse('http://$host$basePath')"
+        ? "baseUrl:  baseUrl ?? Uri.parse('$defaultBaseUrl')"
         : 'baseUrl: baseUrl';
 
     final converterString = options.withConverter
@@ -1518,11 +1832,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return chopperClientBody;
   }
 
-  Code _getDefaultMetaDataValue(SwaggerRequest swaggerRequest) {
+  Code _getDefaultMetaDataValue(SwaggerRequest swaggerRequest, SwaggerRoot swaggerRoot) {
     final tagsString = swaggerRequest.tags.map((tag) => '"$tag"').join(', ');
     final tagsList = tagsString.isNotEmpty ? '[$tagsString]' : '[]';
     final description = formatMethodDescription(swaggerRequest.description);
     final summary = formatMethodDescription(swaggerRequest.summary);
+    final security = swaggerRequest.security ?? swaggerRoot.security;
 
     return Code('''
 const $kSwaggerMetaData(
@@ -1531,7 +1846,7 @@ const $kSwaggerMetaData(
   operationId: '${swaggerRequest.operationId}',
   consumes: ${swaggerRequest.consumes.map((c) => '"$c"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.consumes.map((c) => '"$c"').join(', ')}]'},
   produces: ${swaggerRequest.produces.map((p) => '"$p"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.produces.map((p) => '"$p"').join(', ')}]'},
-  security: ${swaggerRequest.security.map((s) => '"$s"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.security.map((s) => '"$s"').join(', ')}]'},
+  security: ${security.map((s) => '"$s"').join(', ').isEmpty ? '[]' : '[${security.map((s) => '"$s"').join(', ')}]'},
   tags: $tagsList,
   deprecated: ${swaggerRequest.deprecated},
 )''');

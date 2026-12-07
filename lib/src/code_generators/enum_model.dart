@@ -28,8 +28,22 @@ class EnumModel {
     return jsonKey.replaceAll("\$", "\\\$").replaceAll('\'', '\\\'');
   }
 
-  String _getEnumContent() {
-    final resultStrings = <String>[];
+  /// Name of the field with the JSON [value], `null` when there is none.
+  String? fieldName(String value) {
+    final index = values.indexOf(value);
+
+    if (index == -1) {
+      return null;
+    }
+
+    final field = _fields()[index];
+
+    return field.substring(0, field.indexOf('('));
+  }
+
+  /// The fields as declared in the enum, e.g. `available('available')`.
+  List<String> _fields() {
+    final result = <String>[];
 
     final allFieldNames = <String>[];
 
@@ -47,6 +61,21 @@ class EnumModel {
 
       allFieldNames
           .add(validatedValue.substring(0, validatedValue.indexOf('(')));
+
+      result.add(validatedValue);
+    }
+
+    return result;
+  }
+
+  String _getEnumContent() {
+    final resultStrings = <String>[];
+
+    final fields = _fields();
+
+    for (int i = 0; i < values.length; i++) {
+      final value = values[i];
+      final validatedValue = fields[i];
 
       if (isInteger) {
         resultStrings.add(

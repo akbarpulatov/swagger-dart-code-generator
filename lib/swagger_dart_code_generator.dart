@@ -1,31 +1,19 @@
 import 'dart:convert';
 
 import 'package:build/build.dart';
-import 'package:swagger_dart_code_generator/src/code_generators/swagger_unions_generator.dart';
 import 'package:swagger_dart_code_generator/src/extensions/file_name_extensions.dart';
-import 'package:swagger_dart_code_generator/src/extensions/yaml_extensions.dart';
 import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
-import 'package:swagger_dart_code_generator/src/swagger_code_generator.dart';
-import 'package:swagger_dart_code_generator/src/swagger_models/swagger_root.dart';
+import 'package:swagger_dart_code_generator/src/swagger_files_generator.dart';
 import 'package:universal_io/io.dart';
 import 'package:dart_style/dart_style.dart';
 import 'package:path/path.dart' show join, normalize;
 import 'package:http/http.dart' as http;
-import 'package:yaml/yaml.dart';
 
 ///Returns instance of SwaggerDartCodeGenerator
 SwaggerDartCodeGenerator swaggerCodeBuilder(BuilderOptions options) =>
     SwaggerDartCodeGenerator(options);
 
 const _inputFileExtensions = ['.swagger', '.json', '.yaml'];
-
-const String _outputFileExtension = '.swagger.dart';
-const String _outputEnumsFileExtension = '.enums.swagger.dart';
-const String _outputModelsFileExtension = '.models.swagger.dart';
-const String _outputResponsesFileExtension = '.responses.swagger.dart';
-const String _outputMetaDataFileExtension = '.metadata.swagger.dart';
-const String _indexFileName = 'client_index.dart';
-const String _mappingFileName = 'client_mapping.dart';
 
 String additionalResultPath = '';
 Set<String> allFiledList = {};
@@ -85,11 +73,11 @@ Map<String, List<String>> _generateExtensions(GeneratorOptions options) {
     }
 
     result[url] = {};
-    result[url]!.add(join(out, '$name$_outputFileExtension'));
-    result[url]!.add(join(out, '$name$_outputEnumsFileExtension'));
-    result[url]!.add(join(out, '$name$_outputModelsFileExtension'));
-    result[url]!.add(join(out, '$name$_outputResponsesFileExtension'));
-    result[url]!.add(join(out, '$name$_outputMetaDataFileExtension'));
+    result[url]!.add(join(out, '$name$kOutputFileExtension'));
+    result[url]!.add(join(out, '$name$kOutputEnumsFileExtension'));
+    result[url]!.add(join(out, '$name$kOutputModelsFileExtension'));
+    result[url]!.add(join(out, '$name$kOutputResponsesFileExtension'));
+    result[url]!.add(join(out, '$name$kOutputMetaDataFileExtension'));
   }
 
   for (var inputUrl in options.inputUrls) {
@@ -101,20 +89,20 @@ Map<String, List<String>> _generateExtensions(GeneratorOptions options) {
     final name =
         removeFileExtension(getFileNameBase(inputUrl.fileName ?? inputUrl.url));
 
-    result[additionalResultPath]!.add(join(out, '$name$_outputFileExtension'));
+    result[additionalResultPath]!.add(join(out, '$name$kOutputFileExtension'));
     result[additionalResultPath]!
-        .add(join(out, '$name$_outputEnumsFileExtension'));
+        .add(join(out, '$name$kOutputEnumsFileExtension'));
     result[additionalResultPath]!
-        .add(join(out, '$name$_outputModelsFileExtension'));
+        .add(join(out, '$name$kOutputModelsFileExtension'));
     result[additionalResultPath]!
-        .add(join(out, '$name$_outputResponsesFileExtension'));
+        .add(join(out, '$name$kOutputResponsesFileExtension'));
     result[additionalResultPath]!
-        .add(join(out, '$name$_outputMetaDataFileExtension'));
+        .add(join(out, '$name$kOutputMetaDataFileExtension'));
   }
 
   ///Register additional outputs in first input
-  result[additionalResultPath]!.add(join(out, _indexFileName));
-  result[additionalResultPath]!.add(join(out, _mappingFileName));
+  result[additionalResultPath]!.add(join(out, kIndexFileName));
+  result[additionalResultPath]!.add(join(out, kMappingFileName));
 
   return result.map((key, value) => MapEntry(key, value.toList()));
 }
@@ -133,16 +121,11 @@ class SwaggerDartCodeGenerator implements Builder {
 
   late GeneratorOptions options;
 
-  DartFormatter? _formatter;
+  /// Assembles the generated files, see [SwaggerFilesGenerator].
+  late final SwaggerFilesGenerator _filesGenerator =
+      SwaggerFilesGenerator(options, onWarning: print);
 
-  DartFormatter get formatter {
-    _formatter ??= DartFormatter(
-      pageWidth: options.pageWidth,
-      languageVersion: DartFormatter.latestLanguageVersion,
-    );
-
-    return _formatter!;
-  }
+  DartFormatter get formatter => _filesGenerator.formatter;
 
   @override
   Future<void> build(BuildStep buildStep) async {
@@ -157,244 +140,46 @@ class SwaggerDartCodeGenerator implements Builder {
         await File(filePath).writeAsString(contents);
       }
 
-      await _generateAdditionalFiles(
-        buildStep.inputId,
+      await _writeFiles(
         buildStep,
-        true,
-        allFiledList.toList(),
+        _filesGenerator.generateAdditionalFiles(
+          allFiles: allFiledList.toList(),
+        ),
       );
     }
     final file = File(buildStep.inputId.path);
     var contents = await file.readAsString();
 
-    Map<String, dynamic> contentMap;
-
-    if (buildStep.inputId.path.endsWith('.yaml')) {
-      final t = loadYaml(contents) as YamlMap;
-      contentMap = t.toMap();
-    } else {
-      contentMap = jsonDecode(contents) as Map<String, dynamic>;
-    }
-
-    final SwaggerRoot parsed = SwaggerRoot.fromJson(contentMap);
+    final parsed = SwaggerFilesGenerator.parseSpec(
+      contents,
+      isYaml: buildStep.inputId.path.endsWith('.yaml'),
+    );
 
     final fileNameWithExtension = getFileNameBase(buildStep.inputId.path);
-    final fileNameWithoutExtension = removeFileExtension(fileNameWithExtension);
 
-    await _generateAndWriteFile(
-      contents: parsed,
-      buildStep: buildStep,
-      fileNameWithExtension: fileNameWithExtension,
-      fileNameWithoutExtension: fileNameWithoutExtension,
+    await _writeFiles(
+      buildStep,
+      _filesGenerator.generateSpecFiles(
+        root: parsed,
+        fileNameWithExtension: fileNameWithExtension,
+      ),
     );
   }
 
-  Future<void> _generateAndWriteFile({
-    required SwaggerRoot contents,
-    required String fileNameWithoutExtension,
-    required String fileNameWithExtension,
-    required BuildStep buildStep,
-  }) async {
-    final codeGenerator = SwaggerCodeGenerator();
-
-    final fileWithoutExtension = removeFileExtension(fileNameWithExtension);
-
-    final allEnums = codeGenerator.generateAllEnums(
-      root: contents,
-      fileName: fileWithoutExtension,
-      options: options,
-    );
-
-    final models = codeGenerator.generateModels(
-      contents,
-      fileWithoutExtension,
-      options,
-      allEnums,
-    );
-
-    final enums = codeGenerator.generateEnums(
-      contents,
-      fileWithoutExtension,
-      allEnums,
-      options,
-    );
-
-    final imports = codeGenerator.generateImportsContent(
-      fileNameWithoutExtension,
-      models.contains('@JsonSerializable'),
-      options.buildOnlyModels,
-      enums.isNotEmpty,
-      options.separateModels,
-      options,
-    );
-
-    final requests = codeGenerator.generateRequests(
-      contents,
-      getClassNameFromFileName(fileNameWithExtension),
-      removeFileExtension(fileNameWithExtension),
-      options,
-      allEnums,
-    );
-
-    final metadata = codeGenerator.generateMetaData(options);
-
-    final customDecoder = codeGenerator.generateCustomJsonConverter(
-      removeFileExtension(fileNameWithExtension),
-      options,
-      hasValueUnions: models.contains(kValueUnionFromJsonSignature),
-    );
-
-    final dateToJson = codeGenerator.generateDateToJson(options);
-
-    final copyAssetId = AssetId(
-        buildStep.inputId.package,
-        join(options.outputFolder,
-            '$fileNameWithoutExtension$_outputFileExtension'));
-
-    if (!options.separateModels || !options.buildOnlyModels) {
+  /// Writes [files] (name relative to the output folder -> content) in order.
+  Future<void> _writeFiles(
+    BuildStep buildStep,
+    Map<String, String> files,
+  ) async {
+    for (final file in files.entries) {
       await buildStep.writeAsString(
-          copyAssetId,
-          _generateFileContent(
-              imports,
-              requests,
-              options.separateModels ? '' : models,
-              customDecoder,
-              options.separateModels ? '' : dateToJson));
-    }
-
-    if (enums.isNotEmpty) {
-      ///Write enums
-      final formatterEnums = _tryFormatCode(enums);
-
-      final enumsAssetId = AssetId(
+        AssetId(
           buildStep.inputId.package,
-          join(options.outputFolder,
-              '$fileNameWithoutExtension$_outputEnumsFileExtension'));
-
-      await buildStep.writeAsString(enumsAssetId, formatterEnums);
+          join(options.outputFolder, file.key),
+        ),
+        file.value,
+      );
     }
-
-    if (options.separateModels) {
-      ///Write models to separate file
-      final formattedModels = _tryFormatCode(_generateSeparateModelsFileContent(
-        models,
-        fileNameWithoutExtension,
-        dateToJson,
-        enums.isNotEmpty,
-      ));
-
-      final enumsAssetId = AssetId(
-          buildStep.inputId.package,
-          join(options.outputFolder,
-              '$fileNameWithoutExtension$_outputModelsFileExtension'));
-
-      await buildStep.writeAsString(enumsAssetId, formattedModels);
-    }
-
-    ///Write metadata file
-    final formattedMetadata =
-        _tryFormatCode(_generateMetaDataFileContent(metadata));
-    final metadataAssetId = AssetId(
-        buildStep.inputId.package,
-        join(options.outputFolder,
-            '$fileNameWithoutExtension$_outputMetaDataFileExtension'));
-    await buildStep.writeAsString(metadataAssetId, formattedMetadata);
-  }
-
-  String _generateFileContent(String imports, String requests, String models,
-      String customDecoder, String dateToJson) {
-    final result = """
-$imports
-
-${options.buildOnlyModels ? '' : requests}
-
-$models
-
-${options.buildOnlyModels ? '' : customDecoder}
-
-$dateToJson
-""";
-
-    return _tryFormatCode(result);
-  }
-
-  String _tryFormatCode(String code) {
-    try {
-      final formattedResult = formatter.format(code);
-      return formattedResult;
-    } catch (e) {
-      print('''[WARNING] Code formatting failed.
-          Please raise an issue on https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/issues/
-          Reason: $e''');
-      return code;
-    }
-  }
-
-  Future<void> _generateAdditionalFiles(AssetId inputId, BuildStep buildStep,
-      bool hasModels, List<String> allFiles) async {
-    final codeGenerator = SwaggerCodeGenerator();
-
-    final indexAssetId =
-        AssetId(inputId.package, join(options.outputFolder, _indexFileName));
-
-    final imports = codeGenerator.generateIndexes(allFiles, options);
-
-    if (!options.buildOnlyModels) {
-      await buildStep.writeAsString(indexAssetId, formatter.format(imports));
-    }
-
-    if (options.withConverter && !options.buildOnlyModels) {
-      final mappingAssetId = AssetId(
-          inputId.package, join(options.outputFolder, _mappingFileName));
-
-      final mapping =
-          codeGenerator.generateConverterMappings(hasModels, options);
-
-      await buildStep.writeAsString(mappingAssetId, formatter.format(mapping));
-    }
-  }
-
-  String _generateSeparateModelsFileContent(
-    String models,
-    String fileNameWithoutExtension,
-    String dateToJson,
-    bool hasEnums,
-  ) {
-    final enumsImport = hasEnums
-        ? "import '$fileNameWithoutExtension.enums.swagger.dart' as enums;"
-        : '';
-
-    final overridenModels = options.overridenModels.isEmpty
-        ? ''
-        : options.overridenModels
-            .map((e) => 'import \'${e.importUrl}\';')
-            .join('\n');
-
-    return '''
-// coverage:ignore-file
-// ignore_for_file: type=lint
-
-import 'package:json_annotation/json_annotation.dart';
-import 'package:collection/collection.dart';
-import 'dart:convert';
-${options.importPaths.map((e) => "import '$e';").join('\n')}
-$enumsImport
-$overridenModels
-
-    part '$fileNameWithoutExtension.models.swagger.g.dart';
-
-    $models
-
-    $dateToJson
-    ''';
-  }
-
-  String _generateMetaDataFileContent(String metadata) {
-    return '''
-// ignore_for_file: type=lint
-
-$metadata
-    ''';
   }
 }
 

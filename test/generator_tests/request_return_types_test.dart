@@ -187,17 +187,18 @@ void main() {
       );
     });
 
-    test(
-      'Should return a list of strings for an array of strings',
-      () {
-        expect(
-          arrayResponse('string'),
-          containsCode('Future<chopper.Response<List<String>>> petsNamesGet('),
-        );
-      },
-      skip:
-          'bug: a Swagger 2 response with an array of strings returns '
-          '`List<dynamic>`, the item type is mapped twice',
-    );
+    test('Should return a list of strings for an array of strings', () {
+      expect(
+        arrayResponse('string'),
+        containsCode('Future<chopper.Response<List<String>>> petsNamesGet('),
+      );
+    });
+
+    test('Should keep a list of dynamic for an array of objects', () {
+      expect(
+        arrayResponse('object'),
+        containsCode('Future<chopper.Response<List<dynamic>>> petsNamesGet('),
+      );
+    });
   });
 }

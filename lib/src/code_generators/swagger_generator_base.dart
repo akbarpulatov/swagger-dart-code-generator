@@ -89,6 +89,30 @@ abstract class SwaggerGeneratorBase {
         schema.oneOf.isEmpty;
   }
 
+  // The requests, models and enums generators all ask this, so they agree on
+  // which operations get code.
+  bool isOperationIncluded(String path, SwaggerRequest request) {
+    if (options.excludePaths.any((excludePath) => RegExp(excludePath).hasMatch(path))) {
+      return false;
+    }
+
+    if (options.includePaths.isNotEmpty &&
+        !options.includePaths.any((includePath) => RegExp(includePath).hasMatch(path))) {
+      return false;
+    }
+
+    if (request.tags.any((tag) => options.excludeTags.contains(tag))) {
+      return false;
+    }
+
+    if (options.includeTags.isNotEmpty &&
+        !request.tags.any((tag) => options.includeTags.contains(tag))) {
+      return false;
+    }
+
+    return true;
+  }
+
   String generateEnumName(String className, String enumName) {
     return getValidatedClassName('${className.capitalize}_$enumName');
   }

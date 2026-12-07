@@ -164,9 +164,6 @@ void main() {
           isNot(containsCode('ids : ids?.map((e) => e.toString())')),
         );
       },
-      skip:
-          'bug: a list header passes `ids?.map((e) => e.toString())` to the '
-          '`String?` header of the private method',
     );
   });
 }

@@ -21,6 +21,9 @@ class SwaggerRequestParameter {
     this.key = '',
     this.enumValuesObj = const [],
     this.format,
+    this.style,
+    this.explode,
+    this.defaultValue,
   });
 
   @JsonKey(name: 'in')
@@ -57,6 +60,18 @@ class SwaggerRequestParameter {
   @JsonKey(name: 'collectionFormat')
   String collectionFormat;
 
+  /// OpenAPI 3 `style`, `null` when the spec does not state one.
+  @JsonKey(name: 'style', fromJson: _styleFromJson)
+  String? style;
+
+  /// OpenAPI 3 `explode`, `null` when the spec does not state it.
+  @JsonKey(name: 'explode', fromJson: _explodeFromJson)
+  bool? explode;
+
+  /// Swagger 2 `default`, OpenAPI 3 states it in the [schema].
+  @JsonKey(name: 'default')
+  Object? defaultValue;
+
   @JsonKey(name: 'schema')
   SwaggerSchema? schema;
 
@@ -69,4 +84,21 @@ class SwaggerRequestParameter {
 
   factory SwaggerRequestParameter.fromJson(Map<String, dynamic> json) =>
       _$SwaggerRequestParameterFromJson(json);
+}
+
+// Sloppy values must not make specs fail that parsed before: anything that
+// is not a usable value is treated as not stated.
+String? _styleFromJson(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
+
+bool? _explodeFromJson(Object? value) {
+  if (value is bool) {
+    return value;
+  }
+
+  return switch (value) {
+    'true' => true,
+    'false' => false,
+    _ => null,
+  };
 }

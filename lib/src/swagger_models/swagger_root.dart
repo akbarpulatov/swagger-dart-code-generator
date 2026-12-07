@@ -8,6 +8,7 @@ import 'package:swagger_dart_code_generator/src/swagger_models/responses/swagger
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_components.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_info.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_path.dart';
+import 'package:swagger_dart_code_generator/src/swagger_models/swagger_server.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_tag.dart';
 
 part 'swagger_root.g.dart';
@@ -26,6 +27,8 @@ class SwaggerRoot {
     required this.parameters,
     required this.definitions,
     required this.securityDefinitions,
+    required this.servers,
+    required this.security,
   });
 
   @JsonKey(name: 'openapi')
@@ -60,6 +63,13 @@ class SwaggerRoot {
 
   @JsonKey(name: 'securityDefinitions', fromJson: _mapSecurityDefinitions)
   Map<String, SwaggerRequestParameter> securityDefinitions;
+
+  @JsonKey(name: 'servers', defaultValue: [])
+  List<SwaggerServer> servers;
+
+  /// Security requirements of the operations that do not declare their own.
+  @JsonKey(name: 'security', fromJson: securityFromJson, defaultValue: [])
+  List<String> security;
 
   Map<String, dynamic> toJson() => _$SwaggerRootToJson(this);
 

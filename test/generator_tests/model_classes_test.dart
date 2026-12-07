@@ -191,25 +191,19 @@ void main() {
       },
     );
 
-    test(
-      'Should generate response models for paths in include_paths',
-      () {
-        final result = generateModels(
-          _responsesSpec,
-          options: GeneratorOptions(
-            inputFolder: '',
-            outputFolder: '',
-            includePaths: ['^/pets'],
-          ),
-        );
+    test('Should generate response models for paths in include_paths', () {
+      final result = generateModels(
+        _responsesSpec,
+        options: GeneratorOptions(
+          inputFolder: '',
+          outputFolder: '',
+          includePaths: ['^/pets'],
+        ),
+      );
 
-        // The service of /pets/{id} returns PetsIdPost$Response.
-        expect(result, containsCode(r'class PetsIdPost$Response{'));
-      },
-      skip:
-          'bug: include_paths and exclude_paths are matched against the '
-          'HTTP method instead of the path when collecting response models',
-    );
+      // The service of /pets/{id} returns PetsIdPost$Response.
+      expect(result, containsCode(r'class PetsIdPost$Response{'));
+    });
 
     test('Should not generate response models when every path is excluded', () {
       final result = generateModels(

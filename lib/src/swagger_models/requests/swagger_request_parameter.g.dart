@@ -28,6 +28,9 @@ SwaggerRequestParameter _$SwaggerRequestParameterFromJson(
   key: json['key'] as String? ?? '',
   enumValuesObj: json['enum'] as List<dynamic>? ?? const [],
   format: json['format'] as String?,
+  style: _styleFromJson(json['style']),
+  explode: _explodeFromJson(json['explode']),
+  defaultValue: json['default'],
 );
 
 Map<String, dynamic> _$SwaggerRequestParameterToJson(
@@ -43,6 +46,9 @@ Map<String, dynamic> _$SwaggerRequestParameterToJson(
   'item': instance.item,
   'enum': instance.enumValuesObj,
   'collectionFormat': instance.collectionFormat,
+  'style': instance.style,
+  'explode': instance.explode,
+  'default': instance.defaultValue,
   'schema': instance.schema,
   'items': instance.items,
   'key': instance.key,

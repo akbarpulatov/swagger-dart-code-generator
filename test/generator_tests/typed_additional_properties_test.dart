@@ -690,6 +690,44 @@ void main() {
       );
     });
 
+    test('Should add model_postfix to map items and body parameters', () {
+      final result = generateRequests(
+        swaggerPaths(
+          r'''
+{
+  "/scores": {
+    "put": {
+      "parameters": [{"in": "body", "name": "body", "schema": {"$ref": "#/definitions/Scores"}}],
+      "responses": {
+        "200": {"description": "ok", "schema": {"type": "array", "items": {"$ref": "#/definitions/Counts"}}}
+      }
+    }
+  }
+}''',
+          definitions: '''
+{
+  "Scores": {"type": "object", "additionalProperties": {"type": "integer"}},
+  "Counts": {"type": "object", "additionalProperties": {"type": "number"}}
+}''',
+        ),
+        options: _options(modelPostfix: 'Dto'),
+      );
+
+      expect(
+        result,
+        contains(
+          'generatedMapping.putIfAbsent(ScoresDto, () => scoresDtoFromJson);',
+        ),
+      );
+      expect(
+        result,
+        contains(
+          'generatedMapping.putIfAbsent(CountsDto, () => countsDtoFromJson);',
+        ),
+      );
+      expect(result, isNot(contains('.fromJsonFactory')));
+    });
+
     test('Should register fromJsonFactory of an overridden map schema', () {
       final result = _requests(
         _getResponse(r'{"$ref": "#/components/schemas/Scores"}'),
