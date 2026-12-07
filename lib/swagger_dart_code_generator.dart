@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:build/build.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/swagger_unions_generator.dart';
 import 'package:swagger_dart_code_generator/src/extensions/file_name_extensions.dart';
 import 'package:swagger_dart_code_generator/src/extensions/yaml_extensions.dart';
 import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
@@ -238,7 +239,10 @@ class SwaggerDartCodeGenerator implements Builder {
     final metadata = codeGenerator.generateMetaData(options);
 
     final customDecoder = codeGenerator.generateCustomJsonConverter(
-        removeFileExtension(fileNameWithExtension), options);
+      removeFileExtension(fileNameWithExtension),
+      options,
+      hasValueUnions: models.contains(kValueUnionFromJsonSignature),
+    );
 
     final dateToJson = codeGenerator.generateDateToJson(options);
 

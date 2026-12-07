@@ -60,6 +60,7 @@ SwaggerSchema _$SwaggerSchemaFromJson(Map<String, dynamic> json) =>
       writeOnly: json['writeOnly'] as bool? ?? false,
       deprecated: json['deprecated'] as bool? ?? false,
       rawJson: json['rawJson'] as Map<String, dynamic>?,
+      discriminator: _discriminatorFromJson(json['discriminator']),
     );
 
 Map<String, dynamic> _$SwaggerSchemaToJson(SwaggerSchema instance) =>
@@ -85,9 +86,26 @@ Map<String, dynamic> _$SwaggerSchemaToJson(SwaggerSchema instance) =>
       'oneOf': instance.oneOf,
       'anyOf': instance.anyOf,
       'allOf': instance.allOf,
+      'discriminator': instance.discriminator,
       'additionalProperties': instance.hasAdditionalProperties,
       'enumNames': instance.enumNames,
     };
+
+SwaggerDiscriminator _$SwaggerDiscriminatorFromJson(
+  Map<String, dynamic> json,
+) => SwaggerDiscriminator(
+  propertyName: json['propertyName'] as String? ?? '',
+  mapping: json['mapping'] == null
+      ? const {}
+      : _discriminatorMappingFromJson(json['mapping']),
+);
+
+Map<String, dynamic> _$SwaggerDiscriminatorToJson(
+  SwaggerDiscriminator instance,
+) => <String, dynamic>{
+  'propertyName': instance.propertyName,
+  'mapping': instance.mapping,
+};
 
 MsEnum _$MsEnumFromJson(Map<String, dynamic> json) => MsEnum(
   values:

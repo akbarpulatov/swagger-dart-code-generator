@@ -154,10 +154,28 @@ String? _dateToJson(DateTime? date) {
   }
 
   ///Copy-pasted converter from internet
-  String generateCustomJsonConverter(String fileName) {
+  ///
+  ///[hasValueUnions] is set when the models contain a union whose JSON is not
+  ///always an object (e.g. `oneOf: [string, integer]`). The decoder then hands
+  ///such values to the factory of the union instead of returning them as is.
+  String generateCustomJsonConverter(
+    String fileName, {
+    bool hasValueUnions = false,
+  }) {
     if (!options.withConverter) {
       return '';
     }
+
+    final valueUnionsDecoding = hasValueUnions
+        ? '''
+
+    final valueFactory = factories[T];
+    if (valueFactory is T Function(Object?)) {
+      return valueFactory(entity);
+    }
+'''
+        : '';
+
     return '''
 typedef \$JsonFactory<T> = T Function(Map<String, dynamic> json);
 
@@ -187,7 +205,7 @@ class \$CustomJsonDecoder {
     if (entity is Map<String, dynamic>) {
       return _decodeMap<T>(entity);
     }
-
+$valueUnionsDecoding
     return entity;
   }
 

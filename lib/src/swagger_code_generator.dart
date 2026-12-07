@@ -103,9 +103,14 @@ class SwaggerCodeGenerator {
       _getSwaggerMetaDataGenerator(options).generate();
 
   String generateCustomJsonConverter(
-          String fileName, GeneratorOptions options) =>
-      _getSwaggerAdditionsGenerator(options)
-          .generateCustomJsonConverter(fileName);
+    String fileName,
+    GeneratorOptions options, {
+    bool hasValueUnions = false,
+  }) =>
+      _getSwaggerAdditionsGenerator(options).generateCustomJsonConverter(
+        fileName,
+        hasValueUnions: hasValueUnions,
+      );
 
   String generateDateToJson(GeneratorOptions options) =>
       _getSwaggerAdditionsGenerator(options).generateDateToJson();

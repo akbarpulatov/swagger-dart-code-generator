@@ -4,6 +4,7 @@ import 'package:recase/recase.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/enum_model.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_generator_base.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_models_generator.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/swagger_unions_generator.dart';
 import 'package:swagger_dart_code_generator/src/extensions/parameter_extensions.dart';
 import 'package:swagger_dart_code_generator/src/extensions/string_extension.dart';
 import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
@@ -1130,7 +1131,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         return kBasicTypesMap[neededResponse.type]!;
       }
 
-      if (neededResponse.oneOf.isNotEmpty) {
+      if (neededResponse.oneOf.isNotEmpty && !neededResponse.isUnion) {
         return kObject.pascalCase;
       }
 

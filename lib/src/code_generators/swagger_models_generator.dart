@@ -4,13 +4,14 @@ import 'package:swagger_dart_code_generator/src/code_generators/constants.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/enum_model.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_generator_base.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_requests_generator.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/swagger_unions_generator.dart';
 import 'package:swagger_dart_code_generator/src/exception_words.dart';
 import 'package:swagger_dart_code_generator/src/extensions/string_extension.dart';
 import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/responses/swagger_schema.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_root.dart';
 
-abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase {
+abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerUnionsGenerator {
   final GeneratorOptions _options;
 
   @override
@@ -40,6 +41,8 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase {
     Map<String, SwaggerSchema> allClasses,
     String fileName,
   ) {
+    prepareUnions(allClasses: allClasses, fileName: fileName);
+
     if (options.overridenModels
             .firstWhereOrNull((e) => e.fileName == fileName)
             ?.overridenModels
@@ -66,6 +69,16 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase {
 
     if (schema.hasRef) {
       return 'class $className {}';
+    }
+
+    if (schema.isUnion) {
+      return generateUnionClassString(
+        className: className,
+        schema: schema,
+        allClasses: allClasses,
+        allEnumNames: allEnumNames,
+        fileName: fileName,
+      );
     }
 
     if (schema.anyOf.isNotEmpty) {
@@ -172,11 +185,19 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase {
           result[innerClassName] = propSchema;
         }
 
+        if (propSchema.isInlineUnion) {
+          result[innerClassName] = propSchema;
+        }
+
         final items = propSchema.items;
 
         if (items != null && items.properties.isNotEmpty) {
           propSchema.type = 'object';
 
+          result['$innerClassName\$Item'] = items;
+        }
+
+        if (items != null && items.isInlineUnion) {
           result['$innerClassName\$Item'] = items;
         }
       });
@@ -780,8 +801,9 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
     required List<String> allEnumListNames,
     required List<String> requiredProperties,
     required bool isDeprecated,
+    List<SwaggerSchema>? unionSchemas,
   }) {
-    final anyOfSchemas = prop.anyOf;
+    final anyOfSchemas = unionSchemas ?? prop.anyOf;
 
     if (anyOfSchemas.isEmpty) {
       return generatePropertyContentByDefault(
@@ -918,6 +940,41 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
     return '\t$jsonKeyContent$deprecatedContent\tfinal $finalTypeName ${generateFieldName(propertyName)};${unknownEnumValue.fromJson}';
   }
 
+  /// Property declared as an inline `oneOf` / `anyOf`, or as an array of one.
+  /// [typeName] is the union class generated for it.
+  String generatePropertyContentByInlineUnion({
+    required SwaggerSchema prop,
+    required String typeName,
+    required String propertyName,
+    required String propertyKey,
+    required String className,
+    required List<String> requiredProperties,
+  }) {
+    final includeIfNullString = generateIncludeIfNullString();
+    final validatedPropertyKey = _validatePropertyKey(propertyKey);
+    final isList = typeName.startsWith('List<');
+
+    var jsonKeyContent = "@JsonKey(name: '$validatedPropertyKey'$includeIfNullString";
+
+    if (isList &&
+        !options.classesWithNullabeLists.any((element) => RegExp(element).hasMatch(className))) {
+      jsonKeyContent += ', defaultValue: <${typeName.substring(5, typeName.length - 1)}>[]';
+    }
+
+    jsonKeyContent += ')\n';
+
+    final deprecatedContent = prop.deprecated ? '$kDeprecatedAnnotation\n' : '';
+
+    if (prop.shouldBeNullable ||
+        (!isList && prop.unionHasNullBranch) ||
+        options.nullableModels.contains(className) ||
+        !requiredProperties.contains(propertyKey)) {
+      typeName = typeName.makeNullable();
+    }
+
+    return '\t$jsonKeyContent$deprecatedContent\tfinal $typeName ${generateFieldName(propertyName)};';
+  }
+
   String generatePropertyContentByAllOf({
     required SwaggerSchema prop,
     required String propertyKey,
@@ -1021,6 +1078,7 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
         prop.shouldBeNullable ||
         options.nullableModels.contains(className) ||
         refSchema?.shouldBeNullable == true ||
+        (refSchema?.isUnion == true && refSchema!.unionHasNullBranch) ||
         !requiredProperties.contains(propertyKey);
 
     final unknownEnumValue = generateEnumValue(
@@ -1483,7 +1541,25 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
       propertyName = getParameterName(propertyName, propertyNames);
 
       propertyNames.add(propertyName);
-      if (prop.type.isNotEmpty) {
+
+      final inlineUnionTypeName = getInlineUnionTypeName(
+        className: className,
+        propertyKey: propertyKey,
+        prop: prop,
+      );
+
+      if (inlineUnionTypeName != null) {
+        results.add(
+          generatePropertyContentByInlineUnion(
+            prop: prop,
+            typeName: inlineUnionTypeName,
+            propertyName: propertyName,
+            propertyKey: propertyKey,
+            className: className,
+            requiredProperties: requiredProperties,
+          ),
+        );
+      } else if (prop.type.isNotEmpty) {
         results.add(
           generatePropertyContentByType(
             prop,
@@ -1524,6 +1600,24 @@ static $returnType $fromJsonFunction($valueType? value) => $enumNameCamelCase$fr
             propertyName: propertyName,
             requiredProperties: requiredProperties,
             isDeprecated: prop.deprecated,
+          ),
+        );
+      } else if (prop.oneOf.isNotEmpty && prop.isUnion && prop.unionBranches.length == 1) {
+        // `oneOf: [X, {type: 'null'}]` is the same as the `anyOf` spelling.
+        results.add(
+          generatePropertyContentByAnyOf(
+            prop: prop,
+            allEnumListNames: allEnumListNames,
+            className: className,
+            allEnumNames: allEnumNames,
+            propertyKey: propertyKey,
+            propertyName: propertyName,
+            requiredProperties: requiredProperties,
+            isDeprecated: prop.deprecated,
+            unionSchemas: [
+              ...prop.unionBranches,
+              if (prop.unionHasNullBranch) SwaggerSchema(type: 'null'),
+            ],
           ),
         );
       } else if (prop.hasRef) {
@@ -1731,14 +1825,22 @@ String toString() => jsonEncode(this);
 
     final fromJson = generatedFromJson(schema, validatedClassName);
 
-    final toJson = generateToJson(schema, validatedClassName);
+    final toJson = addUnionDiscriminatorToJson(
+      toJson: generateToJson(schema, validatedClassName),
+      validatedClassName: validatedClassName,
+      schema: schema,
+      properties: properties,
+      allClasses: allClasses,
+    );
 
     final createToJson = generateCreateToJson(schema, validatedClassName);
+
+    final unionInterfaces = generateUnionInterfaces(schema: schema, allClasses: allClasses);
 
     final generatedClass =
         '''
 @JsonSerializable(explicitToJson: true $createToJson)
-class $validatedClassName{
+class $validatedClassName$unionInterfaces{
 \tconst $validatedClassName($generatedConstructorProperties);\n
 \t$fromJson\n
 \t$toJson\n
