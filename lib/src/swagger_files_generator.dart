@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dart_style/dart_style.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_unions_generator.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/unused_models.dart';
 import 'package:swagger_dart_code_generator/src/extensions/file_name_extensions.dart';
 import 'package:swagger_dart_code_generator/src/extensions/yaml_extensions.dart';
 import 'package:swagger_dart_code_generator/src/models/generator_options.dart';
@@ -87,10 +88,14 @@ class SwaggerFilesGenerator {
   ///
   /// [fileNameWithExtension] is the name of the input file without
   /// directories, for example `pet_service_json.json`.
+  ///
+  /// With `prune_unused_models` the unused models are removed from [root].
   Map<String, String> generateSpecFiles({
     required SwaggerRoot root,
     required String fileNameWithExtension,
   }) {
+    removeUnusedModels(root, options);
+
     final codeGenerator = SwaggerCodeGenerator();
 
     final fileNameWithoutExtension = removeFileExtension(fileNameWithExtension);
@@ -261,6 +266,11 @@ $dateToJson
               .map((e) => 'import \'${e.importUrl}\';')
               .join('\n');
 
+    // json_serializable writes no part file for a file without models.
+    final modelsPart = models.contains('@JsonSerializable')
+        ? "part '$fileNameWithoutExtension.models.swagger.g.dart';"
+        : '';
+
     return '''
 // coverage:ignore-file
 // ignore_for_file: type=lint
@@ -272,7 +282,7 @@ ${options.importPaths.map((e) => "import '$e';").join('\n')}
 $enumsImport
 $overridenModels
 
-    part '$fileNameWithoutExtension.models.swagger.g.dart';
+    $modelsPart
 
     $models
 

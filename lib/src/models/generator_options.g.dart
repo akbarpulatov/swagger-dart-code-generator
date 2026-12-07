@@ -142,6 +142,12 @@ GeneratorOptions _$GeneratorOptionsFromJson(Map json) => GeneratorOptions(
   useSchemaDefaultValues: json['use_schema_default_values'] as bool? ?? false,
   useParameterDefaultValues:
       json['use_parameter_default_values'] as bool? ?? false,
+  pruneUnusedModels: json['prune_unused_models'] as bool? ?? false,
+  keepModels:
+      (json['keep_models'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      const [],
 );
 
 Map<String, dynamic> _$GeneratorOptionsToJson(
@@ -189,6 +195,8 @@ Map<String, dynamic> _$GeneratorOptionsToJson(
   'generate_doc_comments': instance.generateDocComments,
   'use_schema_default_values': instance.useSchemaDefaultValues,
   'use_parameter_default_values': instance.useParameterDefaultValues,
+  'prune_unused_models': instance.pruneUnusedModels,
+  'keep_models': instance.keepModels,
 };
 
 const _$HttpClientTypeEnumMap = {
