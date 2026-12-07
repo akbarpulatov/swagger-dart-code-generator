@@ -72,7 +72,7 @@ targets:
 | **`input_folder`** | **`-`** | **`true`** | **Path to folder with .swagger files (for ex. swagger_examples, or lib/swaggers).** |
 | **`output_folder`** | **`-`** | **`true`** | **Path to output folder (for ex. lib/generated).** |
 | `input_urls` | `[]` | `false` | Here you can mention list of files to be downloaded from the internet. You can check [example](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/blob/master/example/build.yaml) of usage. |
-| `with_base_url` | `true` | `false` | If this option is false, generator will ignore base url in swagger file. |
+| `with_base_url` | `true` | `false` | If this option is false, generator will ignore base url in swagger file. The base url is the first `servers` url of an OpenAPI 3 file, with server variables replaced by their defaults and `http://` in front of a relative url, or `http://` + `host` + `basePath` of a Swagger 2 file. |
 | `use_required_attribute_for_headers` | `true` | `false` | If this option is false, generator will not add @required attribute to headers. |
 | `with_converter` | `true` | `false` | If option is true, combination of all mappings will be generated. |
 | `ignore_headers` | `false` | `false` | If option is true, headers will not be generated. |
@@ -259,8 +259,7 @@ Create a service with `create(...)`, or pass your own `Dio` instance to the cons
 ```dart
 import 'package:dio/dio.dart';
 
-// Swagger 2 files provide a default base url (host + basePath).
-// For OpenAPI 3 files pass baseUrl, or your own Dio instance.
+// Without baseUrl the base url of the spec is used (see `with_base_url`).
 final api = PetService.create(
   baseUrl: Uri.parse('https://petstore.example.com/v2'),
   interceptors: [LogInterceptor()],
@@ -289,6 +288,7 @@ Differences from the Chopper client:
 - `swaggerMetaData` is passed in `Options.extra` (read it in interceptors from `options.extra['swaggerMetaData']`) instead of the Chopper request tag.
 - `cancelToken` and `options` can be passed to every call. The generated method, content type and response type take precedence over `options`. Headers and `extra` are merged with the values from `options`, and generated values win on conflicts. If a spec parameter is already named `cancelToken` or `options`, the added parameter gets a `$` suffix (`cancelToken$`, `options$`).
 - Multipart file parameters accept `List<int>`, a file path (`String`) or a dio `MultipartFile`, depending on `multipart_file_type`.
+- `trace` operations are generated only for Dio. Chopper has no annotation for TRACE requests.
 - `with_converter: false` is not supported, because responses are decoded with the generated `$CustomJsonDecoder`.
 
 ### **Union types (`oneOf`, `anyOf`, `discriminator`)**

@@ -32,8 +32,8 @@ SwaggerRequest _$SwaggerRequestFromJson(
       (json['produces'] as List<dynamic>?)?.map((e) => e as String).toList() ??
       const [],
   security: json['security'] == null
-      ? const []
-      : _securityFromJson(json['security'] as List?),
+      ? null
+      : securityFromJson(json['security'] as List),
   requestBody: json['requestBody'] == null
       ? null
       : RequestBody.fromJson(json['requestBody'] as Map<String, dynamic>),
