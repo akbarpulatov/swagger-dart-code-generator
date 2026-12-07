@@ -99,6 +99,7 @@ targets:
 | `multipart_file_type` | `List<int>` | `false` | Type if input parameter of Multipart request |
 | `scalars` | `-` | `{}` | A map of custom types that are used for string properties with a given [format](https://swagger.io/docs/specification/data-models/data-types/#format). See example [here](#overriden-formats-implementation) |
 | `generate_doc_comments` | `false` | `false` | If option is true, the `description` of schemas, properties and enums is written as `///` doc comments. See [Doc comments](#doc-comments). |
+| `use_schema_default_values` | `false` | `false` | If option is true, the `default` of model properties is used for strings, numbers, enums and arrays too, not only for booleans. See [Schema default values](#schema-default-values). |
 
 
 
@@ -137,6 +138,39 @@ targets:
           include_paths:
             - '\/popular\/cars'
 ```
+
+### **Schema default values**
+
+Without this option the `default` of a model property is used only for booleans, and for enums when the value is unknown. With `use_schema_default_values: true` the other types use it too:
+
+```yaml
+Owner:
+  type: object
+  properties:
+    nickname: {type: string, default: anon}
+    score: {type: number, default: 1}
+    tags: {type: array, items: {type: string}, default: [a, b]}
+    color: {$ref: '#/components/schemas/Color'} # Color has default: red
+```
+
+```dart
+@JsonKey(name: 'nickname', defaultValue: 'anon')
+final String? nickname;
+@JsonKey(name: 'score', defaultValue: 1.0)
+final double? score;
+@JsonKey(name: 'tags', defaultValue: <String>['a', 'b'])
+final List<String>? tags;
+@JsonKey(name: 'color', toJson: colorNullableToJson, fromJson: colorColorNullableFromJson, )
+final enums.Color? color;
+static enums.Color? colorColorNullableFromJson(Object? value) => value == null ? enums.Color.red : colorNullableFromJson(value, enums.Color.red);
+```
+
+- The default is used when the key is missing or `null`, as json_serializable does for every `defaultValue`. A value in the JSON always wins. The constructor does not get the default, the same as for booleans.
+- Strings, integers, numbers (an integer default of a `number` is written as `1.0`), booleans and arrays of these get `defaultValue`. An empty array default (`[]`) works for any item type.
+- Enums keep their `fromJson`, which already turns unknown values into the default. With the option it returns the default for a missing value as well. Enum arrays already used their default for a missing value and are not changed.
+- A `$ref` or `allOf: [$ref]` property without its own `default` takes the `default` of the referenced schema. A `default` written next to the `$ref` or on the `allOf` wrapper wins.
+- The `default` of the spec wins over `default_values_map`, and for arrays over the empty list and over `classes_with_nullabe_lists`. `default_values_map` still applies to fields without a `default`.
+- A `default` is ignored for `DateTime` fields (`format: date` / `date-time`) and `scalars` types, because json_serializable needs a constant; for objects and maps; for a `$ref` to an array schema; for `anyOf` / `oneOf` properties; and when its JSON type does not fit the field (`default: "18"` on an `integer`).
 
 ### **Overriden Models Implementation**
 

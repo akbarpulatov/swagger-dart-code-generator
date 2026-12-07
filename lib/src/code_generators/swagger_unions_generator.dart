@@ -374,7 +374,7 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
     }
 
     final entriesString = entries.entries
-        .map((e) => '${_literal(e.key)}: ${_literal(e.value)}')
+        .map((e) => '${stringLiteral(e.key)}: ${stringLiteral(e.value)}')
         .join(', ');
 
     final call = '_\$${validatedClassName}ToJson(this)';
@@ -672,7 +672,7 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
     return result.toList();
   }
 
-  String _literal(String value) {
+  String stringLiteral(String value) {
     final escaped = value
         .replaceAll('\\', '\\\\')
         .replaceAll('\'', '\\\'')
@@ -718,10 +718,10 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
         '${className.substring(0, className.length - options.modelPostfix.length)}'
         '\$Unknown${options.modelPostfix}';
 
-    final property = _literal(union.propertyName);
+    final property = stringLiteral(union.propertyName);
 
     final cases = union.cases.entries
-        .map((e) => '      ${_literal(e.key)} => ${e.value}.fromJson(json),')
+        .map((e) => '      ${stringLiteral(e.key)} => ${e.value}.fromJson(json),')
         .join('\n');
 
     final members = union.memberClassNames.map((e) => '[$e]').join(', ');
@@ -866,7 +866,7 @@ ${_generateToString()}
         final requiredCheck = branch.requiredKeys.isEmpty
             ? ''
             : '''
-    if (!const [${branch.requiredKeys.map(_literal).join(', ')}].every(json.containsKey)) {
+    if (!const [${branch.requiredKeys.map(stringLiteral).join(', ')}].every(json.containsKey)) {
       return null;
     }
 ''';
