@@ -1195,13 +1195,14 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required Map<String, SwaggerSchema> allClasses,
   }) {
     final allOf = prop.allOf;
+    final refSchema = allClasses[getValidatedClassName(allOf.first.ref.getUnformattedRef())];
     String typeName;
 
     if (allOf.where((element) => element.ref.isNotEmpty || element.properties.isNotEmpty).length >
         1) {
       typeName = kDynamic;
     } else if (allOf.first.ref.isNotEmpty) {
-      var className = allOf.first.ref.getRef();
+      var className = _getWrappedEnumName(refSchema, allEnumNames) ?? allOf.first.ref.getRef();
 
       if (allEnumNames.contains(className)) {
         className = 'enums.$className';
@@ -1220,7 +1221,6 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
     final includeIfNullString = generateIncludeIfNullString();
 
-    final refSchema = allClasses[getValidatedClassName(allOf.first.ref.getUnformattedRef())];
     final defaultValue = getPropertyDefaultValue(prop, refSchema);
 
     final unknownEnumValue = generateEnumValue(
@@ -1248,6 +1248,24 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     }
 
     return '\t$jsonKeyContent$deprecatedContent\tfinal $typeName $propertyName;${unknownEnumValue.fromJson}';
+  }
+
+  /// The enum that [schema] only wraps, as in `{allOf: [{$ref: StatusEnum}]}`,
+  /// or null. Such a schema is generated as an empty class, so references to
+  /// it are typed with the enum instead.
+  String? _getWrappedEnumName(SwaggerSchema? schema, List<String> allEnumNames) {
+    if (schema == null ||
+        schema.allOf.length != 1 ||
+        schema.type.isNotEmpty ||
+        schema.properties.isNotEmpty ||
+        schema.anyOf.isNotEmpty ||
+        schema.isEnum) {
+      return null;
+    }
+
+    final enumName = getValidatedClassName(schema.allOf.first.ref.getRef());
+
+    return allEnumNames.contains(enumName) ? enumName : null;
   }
 
   String generatePropertyContentByRef(
@@ -1281,6 +1299,8 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
       typeName = getValidatedClassName(typeName);
     }
+
+    typeName = _getWrappedEnumName(refSchema, allEnumNames) ?? typeName;
 
     if (allEnumNames.contains(typeName)) {
       typeName = 'enums.$typeName';
@@ -1423,7 +1443,9 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
       if (typeName.isEmpty) {
         if (items.hasRef) {
-          typeName = items.ref.split('/').last;
+          final refName = items.ref.split('/').last;
+          final refSchema = allClasses[getValidatedClassName(refName)];
+          typeName = _getWrappedEnumName(refSchema, allEnumNames) ?? refName;
 
           if (!allEnumListNames.contains(typeName) &&
               !allEnumNames.contains(typeName) &&
