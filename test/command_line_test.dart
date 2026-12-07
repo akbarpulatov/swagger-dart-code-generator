@@ -598,18 +598,29 @@ targets:
       expect(File(path('input/remote.yaml')).existsSync(), false);
     });
 
+    test('client_index.dart exports a downloaded spec once', () async {
+      writeBuildYaml('$baseUrl/remote.yaml');
+      writeFile('input/pet.json', _petJson);
+
+      await run([]);
+
+      expect(
+        readFile('lib/generated/client_index.dart'),
+        "export 'pet.swagger.dart' show Pet;\n"
+        "export 'remote.swagger.dart' show Remote;\n",
+      );
+    });
+
     test(
-      'client_index.dart exports a downloaded spec twice, as the builder',
+      'client_index.dart exports a download that is in input_folder once',
       () async {
         writeBuildYaml('$baseUrl/remote.yaml');
-        writeFile('input/pet.json', _petJson);
+        writeFile('input/remote.yaml', _storeYaml);
 
         await run([]);
 
         expect(
           readFile('lib/generated/client_index.dart'),
-          "export 'pet.swagger.dart' show Pet;\n"
-          "export 'remote.swagger.dart' show Remote;\n"
           "export 'remote.swagger.dart' show Remote;\n",
         );
       },

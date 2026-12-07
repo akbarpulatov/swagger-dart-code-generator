@@ -259,15 +259,9 @@ Map<String, String> _generate(
 ) {
   final generator = SwaggerFilesGenerator(options, onWarning: err.writeln);
 
-  // The builder lists a downloaded spec twice, as a file of input_folder
-  // (where it saves downloads) and as a URL, so client_index.dart exports it
-  // twice. Do the same to write the same file.
-  final allFiles = [
-    for (final spec in specs) spec.fileName,
-    for (final url in options.inputUrls) url.fileName ?? url.url,
-  ];
-
-  final files = generator.generateAdditionalFiles(allFiles: allFiles);
+  final files = generator.generateAdditionalFiles(
+    allFiles: [for (final spec in specs) spec.fileName],
+  );
   final problems = <String>[];
 
   for (final spec in specs) {

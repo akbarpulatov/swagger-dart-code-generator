@@ -324,6 +324,19 @@ void main() {
         );
       });
 
+      test('leaves an input url already in the input folder to its file', () {
+        final paths = [addSpec('pet.json'), addSpec('store.json')];
+        final builder = newBuilder({
+          'input_urls': [
+            {'url': 'http://127.0.0.1:1/specs/store.json'},
+          ],
+        });
+
+        builder.buildExtensions;
+
+        expect(builder.allFiledList, unorderedEquals(paths));
+      });
+
       test('creates an empty first input from the first url', () {
         final builder = newBuilder({
           'input_urls': [
@@ -667,6 +680,28 @@ void main() {
         step.fileAt('$_out/client_index.dart'),
         contains("export 'store.swagger.dart' show Store;"),
       );
+    });
+
+    test('the next build writes the same index, with each spec once', () async {
+      final pet = addSpec('pet.json');
+      final server = await _serve({'/specs/store.json': _spec});
+      final options = {
+        'input_urls': [
+          {'url': _url(server, 'specs/store.json')},
+        ],
+      };
+      final first = await runBuild(newBuilder(options), pet);
+
+      // The download is in the input folder now, as on the next build.
+      final next = newBuilder(options);
+      next.buildExtensions;
+      final second = await runBuild(next, next.additionalResultPath);
+
+      const index =
+          "export 'pet.swagger.dart' show Pet;\n"
+          "export 'store.swagger.dart' show Store;\n";
+      expect(first.fileAt('$_out/client_index.dart'), index);
+      expect(second.fileAt('$_out/client_index.dart'), index);
     });
 
     test('other inputs download nothing', () async {
