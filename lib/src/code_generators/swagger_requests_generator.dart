@@ -1436,6 +1436,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         return null;
       }
 
+      // Arrays of `object` and arrays without an item type keep their
+      // `List<dynamic>`: user code may call members on the items.
+      if (arrayType == kString) {
+        return mappedArrayType.asList();
+      }
+
       return _mapParameterName(mappedArrayType, '', modelPostfix).asList();
     }
 
