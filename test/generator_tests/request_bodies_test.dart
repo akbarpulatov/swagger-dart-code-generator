@@ -6,7 +6,11 @@ import 'spec_test_helpers.dart';
 const _components = '''
 {
   "schemas": {
-    "Pet": { "type": "object", "properties": { "name": { "type": "string" } } }
+    "Pet": { "type": "object", "properties": { "name": { "type": "string" } } },
+    "Rows": {
+      "type": "array",
+      "items": { "type": "object", "properties": { "cell": { "type": "string" } } }
+    }
   }
 }
 ''';
@@ -128,6 +132,34 @@ void main() {
       );
 
       expect(result, containsCode('@PartFile() required MultipartFile file'));
+    });
+
+    test('Should type a referenced schema with model_postfix', () {
+      final options = GeneratorOptions(
+        inputFolder: '',
+        outputFolder: '',
+        modelPostfix: 'Dto',
+      );
+
+      final model = _bodyRequest(
+        _multipartBody('{ "\$ref": "#/components/schemas/Pet" }'),
+        options: options,
+      );
+      final alias = _bodyRequest(
+        _multipartBody('{ "\$ref": "#/components/schemas/Rows" }'),
+        options: options,
+      );
+
+      expect(model, containsCode('@Part() required PetDto body'));
+      expect(alias, containsCode('@Part() required RowsDto body'));
+    });
+
+    test('Should type a referenced schema without model_postfix', () {
+      final result = _bodyRequest(
+        _multipartBody('{ "\$ref": "#/components/schemas/Rows" }'),
+      );
+
+      expect(result, containsCode('@Part() required Rows body'));
     });
   });
 
