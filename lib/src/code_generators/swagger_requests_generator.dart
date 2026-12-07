@@ -645,7 +645,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
             final itemSchema = root.allSchemas[ref.getUnformattedRef()];
 
-            if (itemSchema?.enumValues.isNotEmpty == true) {
+            if (!_hasModelClass(itemSchema)) {
               continue;
             }
 
@@ -681,22 +681,13 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
       final schema = root.allSchemas[refName] ?? root.allSchemas['$refName\$RequestBody'];
 
-      if (schema?.type == kArray) {
-        if (schema?.items?.ref.isNotEmpty == true) {
-          final ref = schema!.items!.ref;
+      if (schema?.type == kArray && schema?.items?.ref.isNotEmpty == true) {
+        final ref = schema!.items!.ref;
+        final itemSchema = root.allSchemas[ref.getUnformattedRef()];
+
+        if (_hasModelClass(itemSchema)) {
           final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
           results.add(itemType);
-        } else {
-          final itemsType = schema?.items?.type ?? '';
-
-          if (!kBasicTypes.contains(itemsType) &&
-              itemsType != 'object' &&
-              schema?.items?.properties != null &&
-              !itemsType.startsWith('List<')) {
-            final itemClassName = '$itemsType\$Item';
-
-            results.add(itemClassName);
-          }
         }
       }
     }
@@ -712,12 +703,18 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         if (schema?.type == kArray) {
           if (schema?.items?.ref.isNotEmpty == true) {
             final ref = schema!.items!.ref;
-            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
-            results.add(itemType);
+            final itemSchema = root.allSchemas[ref.getUnformattedRef()];
+
+            if (_hasModelClass(itemSchema)) {
+              final itemType =
+                  getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
+              results.add(itemType);
+            }
           } else {
             final itemsType = schema?.items?.type;
 
-            if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
+            // Only an array of objects gets an item class, `<array name>$Item`.
+            if (itemsType == kObject) {
               // The item class is named after the array, not after the
               // response type, which can have the postfix.
               final arrayName = getValidatedClassName(responseRef.getUnformattedRef());
@@ -757,6 +754,19 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       return false;
     }
     return true;
+  }
+
+  /// Whether the models generator writes a class for [schema]. Enums, basic
+  /// types such as `string` and arrays get none, so no `fromJsonFactory`
+  /// either. A reference to a missing schema is registered as before.
+  bool _hasModelClass(SwaggerSchema? schema) {
+    if (schema == null) {
+      return true;
+    }
+
+    return schema.enumValues.isEmpty &&
+        !kBasicSwaggerTypes.contains(schema.type) &&
+        schema.type != kArray;
   }
 
   Method _getPrivateMethod(Method method) {
@@ -1614,7 +1624,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     final listRef = swaggerResponse.schema?.items?.ref ?? '';
 
     if (listRef.isNotEmpty) {
-      return (listRef.getRef() + modelPostfix).asList();
+      return _basicListType(listRef, root) ?? (listRef.getRef() + modelPostfix).asList();
     }
 
     final ref = swaggerResponse.schema?.ref ?? swaggerResponse.ref;
@@ -1647,6 +1657,23 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     return null;
+  }
+
+  /// `List<String>` for a list of a `string` schema or a `string` enum
+  /// (`List<int>` for `integer` and so on), `null` for other schemas. Such
+  /// items have no class, the list holds their JSON values.
+  String? _basicListType(String ref, SwaggerRoot root) {
+    final schema = root.allSchemas[ref.getUnformattedRef()];
+
+    if (schema == null) {
+      return null;
+    }
+
+    if (schema.enumValues.isEmpty && !kBasicSwaggerTypes.contains(schema.type)) {
+      return null;
+    }
+
+    return (kBasicTypesMap[schema.type] ?? kObject.pascalCase).asList();
   }
 
   Map<String, SwaggerSchema> _getAllReusableObjects(SwaggerRoot root) {
@@ -1736,6 +1763,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     final schemaItemsRef = content.schema?.items?.ref ?? '';
     if (schemaItemsRef.isNotEmpty) {
+      final basicListType = _basicListType(schemaItemsRef, swaggerRoot);
+
+      if (basicListType != null) {
+        return basicListType;
+      }
+
       final result = getValidatedClassName(
         schemaItemsRef.getRef(),
       ).withPostfix(modelPostfix).asList();

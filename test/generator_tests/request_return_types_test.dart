@@ -16,7 +16,11 @@ const _components = '''
   },
   "schemas": {
     "Pet": { "type": "object", "properties": { "name": { "type": "string" } } },
-    "MaybePet": { "type": "object", "nullable": true, "properties": { "name": { "type": "string" } } }
+    "MaybePet": { "type": "object", "nullable": true, "properties": { "name": { "type": "string" } } },
+    "Color": { "type": "string", "enum": ["red", "green"] },
+    "Level": { "type": "integer", "enum": [1, 2] },
+    "Mood": { "enum": ["calm", 1] },
+    "Name": { "type": "string" }
   }
 }
 ''';
@@ -150,6 +154,58 @@ void main() {
       );
     });
 
+    test('Should return a list of strings for an array of string enums', () {
+      final result = _getWithResponse(
+        _jsonResponse(
+          '{ "type": "array", "items": { "\$ref": "#/components/schemas/Color" } }',
+        ),
+      );
+
+      expect(
+        result,
+        containsCode('Future<chopper.Response<List<String>>> petsGet('),
+      );
+    });
+
+    test('Should return a list of integers for an array of integer enums', () {
+      final result = _getWithResponse(
+        _jsonResponse(
+          '{ "type": "array", "items": { "\$ref": "#/components/schemas/Level" } }',
+        ),
+      );
+
+      expect(
+        result,
+        containsCode('Future<chopper.Response<List<int>>> petsGet('),
+      );
+    });
+
+    test('Should return a list of objects for an array of untyped enums', () {
+      final result = _getWithResponse(
+        _jsonResponse(
+          '{ "type": "array", "items": { "\$ref": "#/components/schemas/Mood" } }',
+        ),
+      );
+
+      expect(
+        result,
+        containsCode('Future<chopper.Response<List<Object>>> petsGet('),
+      );
+    });
+
+    test('Should return a list of strings for an array of string schemas', () {
+      final result = _getWithResponse(
+        _jsonResponse(
+          '{ "type": "array", "items": { "\$ref": "#/components/schemas/Name" } }',
+        ),
+      );
+
+      expect(
+        result,
+        containsCode('Future<chopper.Response<List<String>>> petsGet('),
+      );
+    });
+
     test('Should return a date for a date-time string', () {
       final result = _getWithResponse(
         _jsonResponse('{ "type": "string", "format": "date-time" }'),
@@ -198,6 +254,62 @@ void main() {
       expect(
         arrayResponse('object'),
         containsCode('Future<chopper.Response<List<dynamic>>> petsNamesGet('),
+      );
+    });
+
+    test('Should return a list of strings for an array of enum references', () {
+      final result = generateRequests(
+        swaggerPaths(
+          '''
+{
+  "/pets/colors": {
+    "get": {
+      "responses": {
+        "200": {
+          "description": "ok",
+          "schema": { "type": "array", "items": { "\$ref": "#/definitions/Color" } }
+        }
+      }
+    }
+  }
+}
+''',
+          definitions:
+              '{ "Color": { "type": "string", "enum": ["red", "green"] } }',
+        ),
+      );
+
+      expect(
+        result,
+        containsCode('Future<chopper.Response<List<String>>> petsColorsGet('),
+      );
+    });
+
+    test('Should keep a list of models for an array of model references', () {
+      final result = generateRequests(
+        swaggerPaths(
+          '''
+{
+  "/pets": {
+    "get": {
+      "responses": {
+        "200": {
+          "description": "ok",
+          "schema": { "type": "array", "items": { "\$ref": "#/definitions/Pet" } }
+        }
+      }
+    }
+  }
+}
+''',
+          definitions:
+              '{ "Pet": { "type": "object", "properties": { "name": { "type": "string" } } } }',
+        ),
+      );
+
+      expect(
+        result,
+        containsCode('Future<chopper.Response<List<Pet>>> petsGet('),
       );
     });
   });

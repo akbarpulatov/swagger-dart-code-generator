@@ -15,7 +15,10 @@ const _components = '''
     "Rows": {
       "type": "array",
       "items": { "type": "object", "properties": { "cell": { "type": "string" } } }
-    }
+    },
+    "Name": { "type": "string" },
+    "NameList": { "type": "array", "items": { "\$ref": "#/components/schemas/Name" } },
+    "Grid": { "type": "array", "items": { "\$ref": "#/components/schemas/Prices" } }
   }
 }
 ''';
@@ -56,6 +59,19 @@ void main() {
 "get": {
   "parameters": [
     { "name": "colors", "in": "query", "schema": { "\$ref": "#/components/schemas/Colors" } }
+  ],
+  $_noContent
+}
+''');
+
+      expect(result, isNot(contains('putIfAbsent')));
+    });
+
+    test('Should not register the items of a referenced list of strings', () {
+      final result = _petsService('''
+"get": {
+  "parameters": [
+    { "name": "names", "in": "query", "schema": { "\$ref": "#/components/schemas/NameList" } }
   ],
   $_noContent
 }
@@ -127,6 +143,35 @@ void main() {
         expect(result, isNot(contains('putIfAbsent')));
       },
     );
+
+    test(
+      'Should not register an item class for a referenced list of numbers',
+      () {
+        final result = _petsService('''
+"post": {
+  "requestBody": {
+    "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/Prices" } } }
+  },
+  $_noContent
+}
+''');
+
+        expect(result, isNot(contains('putIfAbsent')));
+      },
+    );
+
+    test('Should not register the items of a referenced list of enums', () {
+      final result = _petsService('''
+"post": {
+  "requestBody": {
+    "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/Colors" } } }
+  },
+  $_noContent
+}
+''');
+
+      expect(result, isNot(contains('putIfAbsent')));
+    });
   });
 
   group('Models of responses', () {
@@ -140,6 +185,60 @@ void main() {
         expect(result, containsCode(_registration(r'Rows$Item')));
       },
     );
+
+    test(
+      'Should not register an item class for a referenced list of numbers',
+      () {
+        final result = _petsService('''
+"get": { ${_jsonResponse('{ "\$ref": "#/components/schemas/Prices" }')} }
+''');
+
+        expect(result, isNot(contains('putIfAbsent')));
+      },
+    );
+
+    test('Should not register the items of a referenced list of enums', () {
+      final result = _petsService('''
+"get": { ${_jsonResponse('{ "\$ref": "#/components/schemas/Colors" }')} }
+''');
+
+      expect(result, isNot(contains('putIfAbsent')));
+    });
+
+    test('Should not register the items of a referenced list of lists', () {
+      final result = _petsService('''
+"get": { ${_jsonResponse('{ "\$ref": "#/components/schemas/Grid" }')} }
+''');
+
+      expect(result, isNot(contains('putIfAbsent')));
+    });
+
+    test('Should not register the enum of an inline list of enums', () {
+      final result = _petsService('''
+"get": {
+  ${_jsonResponse('{ "type": "array", "items": { "\$ref": "#/components/schemas/Color" } }')}
+}
+''');
+
+      expect(result, isNot(contains('putIfAbsent')));
+    });
+
+    test('Should keep registering the items of a list of an unknown schema', () {
+      final result = generateRequests(
+        openApiPaths(
+          '{ "/pets": { "get": { ${_jsonResponse('{ "\$ref": "#/components/schemas/Pets" }')} } } }',
+          components: '''
+{
+  "schemas": {
+    "Pets": { "type": "array", "items": { "\$ref": "#/components/schemas/Missing" } }
+  }
+}
+''',
+        ),
+      );
+
+      expect(result, containsCode(_registration('Missing')));
+    });
 
     test(
       'Should register the item class of an inline list of inline objects',
@@ -170,6 +269,46 @@ void main() {
 ''');
 
       expect(result, containsCode(_registration('TaggedPet')));
+    });
+  });
+
+  group('Models of Swagger 2 responses', () {
+    String definitionsService(String schema) => generateRequests(
+      swaggerPaths(
+        '{ "/pets": { "get": { "responses": { "200": { "description": "ok", "schema": $schema } } } } }',
+        definitions: '''
+{
+  "Color": { "type": "string", "enum": ["red", "green"] },
+  "Colors": { "type": "array", "items": { "\$ref": "#/definitions/Color" } },
+  "Prices": { "type": "array", "items": { "type": "number" } }
+}
+''',
+      ),
+    );
+
+    test(
+      'Should not register an item class for a referenced list of numbers',
+      () {
+        final result = definitionsService(
+          '{ "\$ref": "#/definitions/Prices" }',
+        );
+
+        expect(result, isNot(contains('putIfAbsent')));
+      },
+    );
+
+    test('Should not register the items of a referenced list of enums', () {
+      final result = definitionsService('{ "\$ref": "#/definitions/Colors" }');
+
+      expect(result, isNot(contains('putIfAbsent')));
+    });
+
+    test('Should not register the enum of an inline list of enums', () {
+      final result = definitionsService(
+        '{ "type": "array", "items": { "\$ref": "#/definitions/Color" } }',
+      );
+
+      expect(result, isNot(contains('putIfAbsent')));
     });
   });
 
