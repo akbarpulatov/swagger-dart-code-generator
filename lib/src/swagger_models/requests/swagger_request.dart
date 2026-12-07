@@ -16,7 +16,7 @@ class SwaggerRequest {
     this.responses = const {},
     this.parameters = const [],
     this.produces = const [],
-    this.security = const [],
+    this.security,
     this.requestBody,
     this.deprecated = false,
     this.tags = const [],
@@ -43,8 +43,10 @@ class SwaggerRequest {
   @JsonKey(name: 'responses')
   Map<String, SwaggerResponse> responses;
 
-  @JsonKey(name: 'security', fromJson: _securityFromJson)
-  List<String> security;
+  /// `null` when the operation does not declare `security`: the global
+  /// security of the spec applies then.
+  @JsonKey(name: 'security', fromJson: securityFromJson)
+  List<String>? security;
 
   @JsonKey(name: 'parameters')
   List<SwaggerRequestParameter> parameters;
@@ -130,11 +132,7 @@ class RequestContent {
       _$RequestContentFromJson(json);
 }
 
-List<String> _securityFromJson(List? map) {
-  if (map == null) {
-    return [];
-  }
-
+List<String> securityFromJson(List map) {
   final result = map
       .map((e) => (e as Map<String, dynamic>?)?.keys)
       .expand((ee) => ee?.toList() ?? <String>[])

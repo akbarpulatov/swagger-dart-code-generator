@@ -284,7 +284,7 @@ void main() {
     test('Should keep only supported operations of a path', () {
       final path = root.paths['/orders/{orderId}']!;
 
-      expect(path.requests.keys, ['get']);
+      expect(path.requests.keys, ['get', 'options']);
       expect(path.parameters.single.name, 'orderId');
       expect(path.parameters.single.schema?.type, 'string');
       expect(root.paths['/orders']!.requests.keys, [

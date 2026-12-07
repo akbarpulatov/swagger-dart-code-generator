@@ -180,12 +180,11 @@ class SwaggerDioRequestsHelper {
   /// Builds the concrete service class.
   Class buildService({
     required String className,
-    required String host,
-    required String basePath,
+    required String defaultBaseUrl,
     required List<Method> methods,
   }) {
     final baseUrl = options.withBaseUrl
-        ? "(baseUrl ?? Uri.parse('http://$host$basePath')).toString()"
+        ? "(baseUrl ?? Uri.parse('$defaultBaseUrl')).toString()"
         : "baseUrl?.toString() ?? ''";
 
     final createMethod = Method(
