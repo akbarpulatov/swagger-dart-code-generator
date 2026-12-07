@@ -355,18 +355,19 @@ void main() {
       },
     );
 
-    test(
-      'Should convert a list of references to a scalar schema',
-      () {
-        expect(
-          models,
-          containsCode(r"@_$UuidJsonConverter() @JsonKey(name: 'owners'"),
-        );
-      },
-      skip:
-          'bug: a list of references to a scalar schema gets the scalar type '
-          'but no JSON converter',
-    );
+    test('Should convert a list of references to a scalar schema', () {
+      expect(
+        models,
+        containsCode(r"@_$UuidJsonConverter() @JsonKey(name: 'owners'"),
+      );
+    });
+
+    test('Should not convert a list of references to a model', () {
+      expect(
+        models,
+        isNot(containsCode(r"@_$UuidJsonConverter() @JsonKey(name: 'tags'")),
+      );
+    });
 
     test('Should keep the primitive type without the scalar option', () {
       expect(

@@ -1493,9 +1493,17 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required Map<String, SwaggerSchema> allClasses,
     required bool isDeprecated,
   }) {
-    final jsonConverterAnnotation = prop.items == null
+    var itemsSchema = prop.items;
+
+    // The items are typed with the scalar of the schema they refer to, so
+    // they need its converter too.
+    if (itemsSchema != null && itemsSchema.hasRef) {
+      itemsSchema = allClasses[getValidatedClassName(itemsSchema.ref.getUnformattedRef())];
+    }
+
+    final jsonConverterAnnotation = itemsSchema == null
         ? ''
-        : generatePropertyJsonConverterAnnotation(prop.items!);
+        : generatePropertyJsonConverterAnnotation(itemsSchema);
     final typeName = _generateListPropertyTypeName(
       allEnumListNames: allEnumListNames,
       allEnumNames: allEnumNames,
