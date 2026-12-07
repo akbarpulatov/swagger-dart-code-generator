@@ -645,7 +645,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
             final itemSchema = root.allSchemas[ref.getUnformattedRef()];
 
-            if (itemSchema?.enumValues.isNotEmpty == true) {
+            if (!_hasModelClass(itemSchema)) {
               continue;
             }
 
@@ -681,22 +681,13 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
       final schema = root.allSchemas[refName] ?? root.allSchemas['$refName\$RequestBody'];
 
-      if (schema?.type == kArray) {
-        if (schema?.items?.ref.isNotEmpty == true) {
-          final ref = schema!.items!.ref;
+      if (schema?.type == kArray && schema?.items?.ref.isNotEmpty == true) {
+        final ref = schema!.items!.ref;
+        final itemSchema = root.allSchemas[ref.getUnformattedRef()];
+
+        if (_hasModelClass(itemSchema)) {
           final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
           results.add(itemType);
-        } else {
-          final itemsType = schema?.items?.type ?? '';
-
-          if (!kBasicTypes.contains(itemsType) &&
-              itemsType != 'object' &&
-              schema?.items?.properties != null &&
-              !itemsType.startsWith('List<')) {
-            final itemClassName = '$itemsType\$Item';
-
-            results.add(itemClassName);
-          }
         }
       }
     }
@@ -712,12 +703,18 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         if (schema?.type == kArray) {
           if (schema?.items?.ref.isNotEmpty == true) {
             final ref = schema!.items!.ref;
-            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
-            results.add(itemType);
+            final itemSchema = root.allSchemas[ref.getUnformattedRef()];
+
+            if (_hasModelClass(itemSchema)) {
+              final itemType =
+                  getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
+              results.add(itemType);
+            }
           } else {
             final itemsType = schema?.items?.type;
 
-            if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
+            // Only an array of objects gets an item class, `<array name>$Item`.
+            if (itemsType == kObject) {
               // The item class is named after the array, not after the
               // response type, which can have the postfix.
               final arrayName = getValidatedClassName(responseRef.getUnformattedRef());
@@ -757,6 +754,19 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       return false;
     }
     return true;
+  }
+
+  /// Whether the models generator writes a class for [schema]. Enums, basic
+  /// types such as `string` and arrays get none, so no `fromJsonFactory`
+  /// either. A reference to a missing schema is registered as before.
+  bool _hasModelClass(SwaggerSchema? schema) {
+    if (schema == null) {
+      return true;
+    }
+
+    return schema.enumValues.isEmpty &&
+        !kBasicSwaggerTypes.contains(schema.type) &&
+        schema.type != kArray;
   }
 
   Method _getPrivateMethod(Method method) {
@@ -907,7 +917,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return [
       if (isDeprecated) refer('deprecated'),
       refer(requestType.toUpperCase()).call([], {
-        kPath: literalString(path),
+        // chopper_generator copies the path into a string literal of its own
+        // without escaping it, so a `$` (as in the OData path `/$count`) must
+        // reach it as `\$`.
+        kPath: literalString(path.replaceAll(r'$', r'\\\$')),
         if (hasOptionalBody && !isUrlencoded) 'optionalBody': refer(true.toString()),
         if (isUrlencoded) 'headers': refer('{contentTypeKey: formEncodedHeaders}'),
         if (includeNullQueryVars) kIncludeNullQueryVars: refer(true.toString()),
@@ -930,7 +943,11 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           _createSummaryParameters(parameter, componentsParameters),
     );
 
-    final formattedDescription = methodDescription.split('\n').join('\n///');
+    // A carriage return alone would end the comment line as well.
+    final formattedDescription = methodDescription
+        .replaceAll(RegExp(r'\r(?!\n)'), '\n')
+        .split('\n')
+        .join('\n///');
 
     return [
       '///$formattedDescription',
@@ -1614,7 +1631,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     final listRef = swaggerResponse.schema?.items?.ref ?? '';
 
     if (listRef.isNotEmpty) {
-      return (listRef.getRef() + modelPostfix).asList();
+      return _basicListType(listRef, root) ?? (listRef.getRef() + modelPostfix).asList();
     }
 
     final ref = swaggerResponse.schema?.ref ?? swaggerResponse.ref;
@@ -1647,6 +1664,23 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     return null;
+  }
+
+  /// `List<String>` for a list of a `string` schema or a `string` enum
+  /// (`List<int>` for `integer` and so on), `null` for other schemas. Such
+  /// items have no class, the list holds their JSON values.
+  String? _basicListType(String ref, SwaggerRoot root) {
+    final schema = root.allSchemas[ref.getUnformattedRef()];
+
+    if (schema == null) {
+      return null;
+    }
+
+    if (schema.enumValues.isEmpty && !kBasicSwaggerTypes.contains(schema.type)) {
+      return null;
+    }
+
+    return (kBasicTypesMap[schema.type] ?? kObject.pascalCase).asList();
   }
 
   Map<String, SwaggerSchema> _getAllReusableObjects(SwaggerRoot root) {
@@ -1736,6 +1770,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     final schemaItemsRef = content.schema?.items?.ref ?? '';
     if (schemaItemsRef.isNotEmpty) {
+      final basicListType = _basicListType(schemaItemsRef, swaggerRoot);
+
+      if (basicListType != null) {
+        return basicListType;
+      }
+
       final result = getValidatedClassName(
         schemaItemsRef.getRef(),
       ).withPostfix(modelPostfix).asList();
@@ -1864,7 +1904,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   String getChopperClientContent(String className, String defaultBaseUrl) {
     final baseUrlString = options.withBaseUrl
-        ? "baseUrl:  baseUrl ?? Uri.parse('$defaultBaseUrl')"
+        ? 'baseUrl:  baseUrl ?? Uri.parse(${ParameterSerialization.dartString(defaultBaseUrl)})'
         : 'baseUrl: baseUrl';
 
     final converterString = options.withConverter
@@ -1891,8 +1931,6 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   }
 
   Code _getDefaultMetaDataValue(SwaggerRequest swaggerRequest, SwaggerRoot swaggerRoot) {
-    final tagsString = swaggerRequest.tags.map((tag) => '"$tag"').join(', ');
-    final tagsList = tagsString.isNotEmpty ? '[$tagsString]' : '[]';
     final description = formatMethodDescription(swaggerRequest.description);
     final summary = formatMethodDescription(swaggerRequest.summary);
     final security = swaggerRequest.security ?? swaggerRoot.security;
@@ -1901,13 +1939,29 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 const $kSwaggerMetaData(
   ${description.isNotEmpty ? 'description: $description,' : ''}
   ${summary.isNotEmpty ? 'summary: $summary,' : ''}
-  operationId: '${swaggerRequest.operationId}',
-  consumes: ${swaggerRequest.consumes.map((c) => '"$c"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.consumes.map((c) => '"$c"').join(', ')}]'},
-  produces: ${swaggerRequest.produces.map((p) => '"$p"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.produces.map((p) => '"$p"').join(', ')}]'},
-  security: ${security.map((s) => '"$s"').join(', ').isEmpty ? '[]' : '[${security.map((s) => '"$s"').join(', ')}]'},
-  tags: $tagsList,
+  operationId: ${ParameterSerialization.dartString(swaggerRequest.operationId)},
+  consumes: ${_metaDataList(swaggerRequest.consumes)},
+  produces: ${_metaDataList(swaggerRequest.produces)},
+  security: ${_metaDataList(security)},
+  tags: ${_metaDataList(swaggerRequest.tags)},
   deprecated: ${swaggerRequest.deprecated},
 )''');
+  }
+
+  /// [values] as a list of double quoted strings, like `["a", "b"]`.
+  String _metaDataList(List<String> values) {
+    final items = values.map((value) {
+      final escaped = value
+          .replaceAll(r'\', r'\\')
+          .replaceAll('"', r'\"')
+          .replaceAll(r'$', r'\$')
+          .replaceAll('\n', r'\n')
+          .replaceAll('\r', r'\r');
+
+      return '"$escaped"';
+    });
+
+    return '[${items.join(', ')}]';
   }
 }
 
@@ -1940,11 +1994,14 @@ extension on SwaggerResponse {
 }
 
 String formatMethodDescription(String desc) {
-  final formattedDesc = desc.replaceAll("'", "\\'");
+  final formattedDesc = desc
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", "\\'")
+      .replaceAll(r'$', r'\$');
 
   if (formattedDesc.contains('\n')) {
     return "'''$formattedDesc'''";
   }
 
-  return "'$formattedDesc'";
+  return "'${formattedDesc.replaceAll('\r', r'\r')}'";
 }

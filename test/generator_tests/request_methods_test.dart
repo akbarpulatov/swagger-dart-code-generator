@@ -146,6 +146,43 @@ void main() {
       );
     });
 
+    test('Should escape a dollar sign in the path for chopper_generator', () {
+      final result = generateRequests(
+        openApiPaths(
+          r'{ "/odata/$count": { "get": { "responses": { "200": { "description": "ok" } } } } }',
+        ),
+      );
+
+      // The path value is `/odata/\$count`, chopper_generator copies it into
+      // `Uri.parse('/odata/\$count')`.
+      expect(result, contains(r"@GET(path: '/odata/\\\$count')"));
+    });
+
+    test('Should send a dollar sign in the path as it is with Dio', () {
+      final result = generateRequests(
+        openApiPaths(
+          r'{ "/odata/$count": { "get": { "responses": { "200": { "description": "ok" } } } } }',
+        ),
+        options: GeneratorOptions(
+          inputFolder: '',
+          outputFolder: '',
+          httpClient: HttpClientType.dio,
+        ),
+      );
+
+      expect(result, contains(r"request<dynamic>('/odata/\$count', "));
+    });
+
+    test('Should start a new comment line at a lone carriage return', () {
+      final result = generateRequests(
+        openApiPaths(
+          r'{ "/pets": { "get": { "summary": "One\rTwo", "responses": { "200": { "description": "ok" } } } } }',
+        ),
+      );
+
+      expect(result, contains('///One\n///Two\n'));
+    });
+
     test('Should keep a multiline description in a raw multiline string', () {
       final result = generateRequests(_spec);
 

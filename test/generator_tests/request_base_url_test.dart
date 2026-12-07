@@ -169,6 +169,29 @@ void main() {
       },
     );
 
+    test('Should escape a dollar sign and a quote in the server URL', () {
+      final result = generateRequests(
+        _openApiSpec(r'''[{ "url": "https://api.example.com/$web/it's" }]'''),
+      );
+
+      expect(
+        result,
+        containsCode(r"Uri.parse('https://api.example.com/\$web/it\'s')"),
+      );
+    });
+
+    test('Should escape a dollar sign in the server URL of the Dio client', () {
+      final result = generateRequests(
+        _openApiSpec(r'[{ "url": "https://api.example.com/$web" }]'),
+        options: _options(httpClient: HttpClientType.dio),
+      );
+
+      expect(
+        result,
+        containsCode(r"Uri.parse('https://api.example.com/\$web')"),
+      );
+    });
+
     test('Should write a server back as JSON', () {
       final server = SwaggerServer.fromJson({
         'url': 'https://{env}.example.com',
