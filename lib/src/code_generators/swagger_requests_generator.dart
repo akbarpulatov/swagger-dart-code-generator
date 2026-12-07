@@ -79,6 +79,11 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         .toSet();
   }
 
+  /// Item types of the list typedefs that operations return, by return type
+  /// name, such as `Tag` for `TagList`. The Dio client decodes the items
+  /// with them, chopper_generator finds them in the typedef itself.
+  final _listItemTypes = <String, String>{};
+
   String generate({
     required SwaggerRoot swaggerRoot,
     required String className,
@@ -90,6 +95,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     _serializationHelpers.clear();
+    _listItemTypes.clear();
     _typedMapNames = _getTypedMapNames(swaggerRoot);
 
     final services = _getAllMethodsContent(
@@ -443,6 +449,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       requestType: requestType,
       path: path,
       returnTypeName: returnTypeName,
+      listItemType: _listItemTypes[returnTypeName],
       consumes: swaggerRequest.consumes,
       formDataFileNames: SwaggerDioRequestsHelper.formDataFileNames(
         swaggerRequest: swaggerRequest,
@@ -1631,7 +1638,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     final listRef = swaggerResponse.schema?.items?.ref ?? '';
 
     if (listRef.isNotEmpty) {
-      return _basicListType(listRef, root) ?? (listRef.getRef() + modelPostfix).asList();
+      return _basicItemType(listRef, root)?.asList() ?? (listRef.getRef() + modelPostfix).asList();
     }
 
     final ref = swaggerResponse.schema?.ref ?? swaggerResponse.ref;
@@ -1660,16 +1667,19 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         return getValidatedClassName('${ref.getRef()}\$$kResponse$modelPostfix');
       }
 
-      return getValidatedClassName(ref.getRef() + modelPostfix);
+      final typeName = getValidatedClassName(ref.getRef() + modelPostfix);
+      _rememberListItemType(typeName, ref, root);
+
+      return typeName;
     }
 
     return null;
   }
 
-  /// `List<String>` for a list of a `string` schema or a `string` enum
-  /// (`List<int>` for `integer` and so on), `null` for other schemas. Such
-  /// items have no class, the list holds their JSON values.
-  String? _basicListType(String ref, SwaggerRoot root) {
+  /// `String` for a `string` schema or a `string` enum (`int` for `integer`
+  /// and so on), `null` for other schemas. Lists of them hold their JSON
+  /// values, they have no class.
+  String? _basicItemType(String ref, SwaggerRoot root) {
     final schema = root.allSchemas[ref.getUnformattedRef()];
 
     if (schema == null) {
@@ -1680,7 +1690,32 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       return null;
     }
 
-    return (kBasicTypesMap[schema.type] ?? kObject.pascalCase).asList();
+    return kBasicTypesMap[schema.type] ?? kObject.pascalCase;
+  }
+
+  /// Puts the item type of [typeName] into [_listItemTypes] when [ref] is
+  /// an array schema. The items are typed as in its typedef, which the
+  /// models generator writes as `List<Tag>`, `List<Rows$Item>`,
+  /// `List<String>` or `List<Object>`.
+  void _rememberListItemType(String typeName, String ref, SwaggerRoot root) {
+    final schema = root.allSchemas[ref.getUnformattedRef()];
+
+    if (schema == null || schema.type != kArray) {
+      return;
+    }
+
+    final itemsRef = schema.items?.ref ?? '';
+
+    if (itemsRef.isNotEmpty) {
+      _listItemTypes[typeName] =
+          _basicItemType(itemsRef, root) ??
+          getValidatedClassName(itemsRef.getUnformattedRef()) + options.modelPostfix;
+    } else if (schema.items?.type == kObject) {
+      final arrayName = getValidatedClassName(ref.getUnformattedRef());
+      _listItemTypes[typeName] = '$arrayName\$Item${options.modelPostfix}';
+    } else {
+      _listItemTypes[typeName] = kObject.pascalCase;
+    }
   }
 
   Map<String, SwaggerSchema> _getAllReusableObjects(SwaggerRoot root) {
@@ -1748,6 +1783,8 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         typeName = typeName.makeNullable();
       }
 
+      _rememberListItemType(typeName, schemaRef, swaggerRoot);
+
       return typeName;
     }
 
@@ -1770,10 +1807,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     final schemaItemsRef = content.schema?.items?.ref ?? '';
     if (schemaItemsRef.isNotEmpty) {
-      final basicListType = _basicListType(schemaItemsRef, swaggerRoot);
+      final basicItemType = _basicItemType(schemaItemsRef, swaggerRoot);
 
-      if (basicListType != null) {
-        return basicListType;
+      if (basicItemType != null) {
+        return basicItemType.asList();
       }
 
       final result = getValidatedClassName(
