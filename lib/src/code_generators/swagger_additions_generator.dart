@@ -168,16 +168,29 @@ String? _dateToJson(DateTime? date) {
   }
 
   ///Copy-pasted converter from internet
-  String generateCustomJsonConverter(String fileName) {
+  ///
+  ///[hasValueUnions] is set when the models contain a union whose JSON is not
+  ///always an object (e.g. `oneOf: [string, integer]`). The decoder then hands
+  ///such values to the factory of the union instead of returning them as is,
+  ///and does not take an array for a list of unions when the union itself can
+  ///be the array. Without it the converter is generated exactly as before.
+  String generateCustomJsonConverter(
+    String fileName, {
+    bool hasValueUnions = false,
+  }) {
     if (!options.withConverter) {
       return '';
     }
+
+    final customJsonDecoder = _generateCustomJsonDecoder(
+      hasValueUnions: hasValueUnions,
+    );
 
     if (options.httpClient == HttpClientType.dio) {
       // $JsonSerializableConverter extends a Chopper class, the Dio client
       // decodes responses with $jsonDecoder directly.
       return '''
-$_customJsonDecoder
+$customJsonDecoder
 // Same as isTypeOf of package:chopper, used by \$CustomJsonDecoder.
 bool isTypeOf<ThisType, OfType>() => _Instance<ThisType>() is _Instance<OfType>;
 
@@ -187,8 +200,21 @@ final \$jsonDecoder = \$CustomJsonDecoder(generatedMapping);
     ''';
     }
 
+    final valueUnionsResponseDecoding = hasValueUnions
+        ? '''
+    final valueFactory = \$jsonDecoder.factories[Item];
+    if (ResultType == Item &&
+        jsonRes.body is Iterable &&
+        valueFactory is Item Function(Object?)) {
+      return jsonRes.copyWith<ResultType>(
+          body: valueFactory(jsonRes.body) as ResultType);
+    }
+
+'''
+        : '';
+
     return '''
-$_customJsonDecoder
+$customJsonDecoder
 class \$JsonSerializableConverter extends chopper.JsonConverter {
   @override
   FutureOr<chopper.Response<ResultType>> convertResponse<ResultType, Item>(chopper.Response response) async {
@@ -209,7 +235,7 @@ class \$JsonSerializableConverter extends chopper.JsonConverter {
     }
 
     final jsonRes = await super.convertResponse(response);
-    return jsonRes.copyWith<ResultType>(
+$valueUnionsResponseDecoding    return jsonRes.copyWith<ResultType>(
         body: \$jsonDecoder.decode<Item>(jsonRes.body) as ResultType);
   }
 }
@@ -218,7 +244,34 @@ final \$jsonDecoder = \$CustomJsonDecoder(generatedMapping);
     ''';
   }
 
-  static const _customJsonDecoder = '''
+  ///Text of the generated `$CustomJsonDecoder`, shared by the Chopper and the
+  ///Dio output. See [generateCustomJsonConverter] for [hasValueUnions].
+  String _generateCustomJsonDecoder({required bool hasValueUnions}) {
+    final valueUnionsDecoding = hasValueUnions
+        ? '''
+
+    final valueFactory = factories[T];
+    if (valueFactory is T Function(Object?)) {
+      return valueFactory(entity);
+    }
+'''
+        : '';
+
+    final decodeList = hasValueUnions
+        ? '''
+  List<T> _decodeList<T>(Iterable values) {
+    final valueFactory = factories[T];
+    if (valueFactory is T Function(Object?)) {
+      return values.where((v) => v != null).map<T>(valueFactory).toList();
+    }
+
+    return values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();
+  }'''
+        : '''
+  List<T> _decodeList<T>(Iterable values) =>
+      values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();''';
+
+    return '''
 typedef \$JsonFactory<T> = T Function(Map<String, dynamic> json);
 
 class \$CustomJsonDecoder {
@@ -247,7 +300,7 @@ class \$CustomJsonDecoder {
     if (entity is Map<String, dynamic>) {
       return _decodeMap<T>(entity);
     }
-
+$valueUnionsDecoding
     return entity;
   }
 
@@ -260,8 +313,8 @@ class \$CustomJsonDecoder {
     return jsonFactory(values);
   }
 
-  List<T> _decodeList<T>(Iterable values) =>
-      values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();
+$decodeList
 }
 ''';
+  }
 }

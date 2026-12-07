@@ -256,4 +256,66 @@ Differences from the Chopper client:
 - Multipart file parameters accept `List<int>`, a file path (`String`) or a dio `MultipartFile`, depending on `multipart_file_type`.
 - `with_converter: false` is not supported, because responses are decoded with the generated `$CustomJsonDecoder`.
 
+### **Union types (`oneOf`, `anyOf`, `discriminator`)**
+
+A schema made only of `oneOf` or `anyOf` branches is generated as a union type. Specs that do not use these keywords generate exactly the same code as before.
+
+**With a `discriminator`** the union is a `sealed` class and every branch model implements it:
+
+```yaml
+Animal:
+  oneOf:
+    - $ref: '#/components/schemas/Cat'
+    - $ref: '#/components/schemas/Dog'
+  discriminator:
+    propertyName: kind
+    mapping:
+      cat: '#/components/schemas/Cat'
+      dog: '#/components/schemas/Dog'
+```
+
+```dart
+final animal = Animal.fromJson(json); // a Cat, a Dog or an Animal$Unknown
+
+final text = switch (animal) {
+  Cat cat => 'cat ${cat.name}',
+  Dog dog => 'dog ${dog.name}',
+  Animal$Unknown unknown => 'unknown: ${unknown.json}',
+};
+
+animal.toJson(); // the JSON of the concrete model
+```
+
+- `Animal.fromJson` picks the model by the value of `kind`. `mapping` values are used when given, and the schema name (`Cat`, `Dog`) always works as a value too.
+- A missing or unknown value gives `Animal$Unknown`, which keeps the raw JSON in `json` and returns it from `toJson()`, so nothing is lost.
+- If a branch model does not declare the discriminator property itself, its `toJson()` writes it, so the encoded value can be decoded as the union again. If the model declares it, you set it like any other field.
+- Sealed classes need Dart language version 3.0 or newer in your package.
+
+**Without a `discriminator`** (and for every `anyOf`) the union is a small class around the raw JSON. It decodes a branch only when you ask for it:
+
+```dart
+final pet = Pet.fromJson(json); // oneOf: [Cat, Dog]
+
+pet.json;     // raw JSON, exactly as received
+pet.asCat;    // Cat?, null when the JSON does not fit Cat
+pet.asDog;    // Dog?
+pet.toJson(); // the raw JSON again
+
+final fromModel = Pet.fromCat(cat);
+```
+
+A branch fits when its required properties are present and its `fromJson` does not throw. With `anyOf` several getters can return a value. When a branch is not an object (`oneOf: [string, integer]`), `json` is `Object?` and the getters are `asString`, `asInt`, `asDouble`, `asBool`, `asList` and `asMap`. A branch that refers to an enum or to an array of models gets a typed getter as well (`asColor`, `asCatList`).
+
+Union types are used wherever the schema is referenced: model properties, arrays, request bodies and responses, including `List<Animal>` responses decoded by the generated converter. A property declared inline with two or more branches gets its own class named after the model and the property (`Owner$Contact`), as long as one branch is a `$ref`.
+
+What does not become a union class:
+
+- A property with one real branch, such as `oneOf: [{$ref: Cat}, {type: 'null'}]`, has the type of that branch (`Cat?`). `anyOf` already worked this way, `oneOf` now does too.
+- Inline unions of inline schemas only (`anyOf: [{type: string}, {type: integer}]`) stay `dynamic`, or `Object` for array items.
+- An object that has its own `properties` and uses `oneOf` / `anyOf` only as a constraint stays a regular model.
+- `oneOf` / `anyOf` written inline in a response or request body, without a `$ref`, stays untyped.
+- A `discriminator` on a schema without `oneOf` / `anyOf` (the `allOf` inheritance style) is ignored.
+
+A union with a discriminator falls back to the raw JSON class when one of its branches is not a model generated in the same file, for example an overridden model.
+
 Check the [examples](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/tree/master/example) to see how to use it in details.

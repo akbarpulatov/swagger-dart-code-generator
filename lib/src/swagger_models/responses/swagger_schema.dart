@@ -29,6 +29,7 @@ class SwaggerSchema {
     this.writeOnly = false,
     this.deprecated = false,
     this.rawJson,
+    this.discriminator,
   }) : _type = type;
 
   @JsonKey(name: 'readOnly')
@@ -129,6 +130,14 @@ class SwaggerSchema {
   @JsonKey(name: 'allOf')
   List<SwaggerSchema> allOf;
 
+  /// Polymorphism hint for `oneOf` / `anyOf` schemas.
+  ///
+  /// OpenAPI 3 declares it as an object (`propertyName` + optional `mapping`),
+  /// Swagger 2 as a plain string holding the property name. Both forms are
+  /// accepted.
+  @JsonKey(name: 'discriminator', fromJson: _discriminatorFromJson)
+  SwaggerDiscriminator? discriminator;
+
   @JsonKey(name: 'additionalProperties', fromJson: _additionalsFromJson)
   bool hasAdditionalProperties;
 
@@ -156,6 +165,51 @@ List<String> _requiredFromJson(dynamic value) {
   }
 
   return [];
+}
+
+SwaggerDiscriminator? _discriminatorFromJson(Object? value) {
+  if (value is String) {
+    return value.isEmpty ? null : SwaggerDiscriminator(propertyName: value);
+  }
+
+  if (value is Map) {
+    return SwaggerDiscriminator.fromJson(
+      value.map((key, value) => MapEntry(key.toString(), value)),
+    );
+  }
+
+  return null;
+}
+
+Map<String, String> _discriminatorMappingFromJson(Object? value) {
+  if (value is Map) {
+    return value.map(
+      (key, value) => MapEntry(key.toString(), value.toString()),
+    );
+  }
+
+  return {};
+}
+
+@JsonSerializable()
+class SwaggerDiscriminator {
+  /// Name of the property whose value selects the concrete schema.
+  @JsonKey(name: 'propertyName', defaultValue: '')
+  final String propertyName;
+
+  /// Discriminator value -> schema reference (or bare schema name).
+  @JsonKey(name: 'mapping', fromJson: _discriminatorMappingFromJson)
+  final Map<String, String> mapping;
+
+  const SwaggerDiscriminator({
+    this.propertyName = '',
+    this.mapping = const {},
+  });
+
+  Map<String, dynamic> toJson() => _$SwaggerDiscriminatorToJson(this);
+
+  factory SwaggerDiscriminator.fromJson(Map<String, dynamic> json) =>
+      _$SwaggerDiscriminatorFromJson(json);
 }
 
 @JsonSerializable()
