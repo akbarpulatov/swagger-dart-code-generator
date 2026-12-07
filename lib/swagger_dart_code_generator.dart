@@ -59,8 +59,8 @@ class SwaggerDartCodeGenerator implements Builder {
   /// mapping files. Set by [buildExtensions].
   String additionalResultPath = '';
 
-  /// The inputs and input urls that the index exports. Set by
-  /// [buildExtensions].
+  /// The specs that the index exports: the inputs, and the input urls that
+  /// are not in the input folder yet. Set by [buildExtensions].
   final Set<String> allFiledList = {};
 
   // Input urls whose file is not in the input folder yet. build_runner does
@@ -89,7 +89,6 @@ class SwaggerDartCodeGenerator implements Builder {
     final fileNames = filesList.map((e) => getFileNameBase(e.path));
 
     allFiledList.addAll(filesPaths);
-    allFiledList.addAll(options.inputUrls.map((e) => e.fileName ?? e.url));
 
     result[additionalResultPath] = {};
 
@@ -114,6 +113,7 @@ class SwaggerDartCodeGenerator implements Builder {
       }
 
       _newInputUrls.add(inputUrl);
+      allFiledList.add(inputUrl.fileName ?? inputUrl.url);
 
       final name = removeFileExtension(
           getFileNameBase(inputUrl.fileName ?? inputUrl.url));
