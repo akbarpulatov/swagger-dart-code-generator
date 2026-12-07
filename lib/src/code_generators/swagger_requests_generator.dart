@@ -78,16 +78,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     if (_isDio) {
       return _dioHelper.buildService(
         className: className,
-        host: swaggerRoot.host,
-        basePath: swaggerRoot.basePath,
+        defaultBaseUrl: _getDefaultBaseUrl(swaggerRoot),
         methods: allMethodsContent,
       );
     }
 
     final chopperClient = getChopperClientContent(
       className,
-      swaggerRoot.host,
-      swaggerRoot.basePath,
+      _getDefaultBaseUrl(swaggerRoot),
     );
 
     return Class(
@@ -175,7 +173,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     swaggerRoot.paths.forEach((String path, SwaggerPath swaggerPath) {
       swaggerPath.requests.forEach((String requestType, SwaggerRequest swaggerRequest) {
-        if (requestType.toLowerCase() == kRequestTypeOptions) {
+        // Chopper has no TRACE annotation and its `Method` annotation is
+        // sealed, so TRACE operations are generated for Dio only.
+        if (requestType.toLowerCase() == kRequestTypeTrace && !_isDio) {
           return;
         }
 
@@ -283,7 +283,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             ..named = true
             ..required = false
             ..type = Reference(kSwaggerMetaData)
-            ..defaultTo = _getDefaultMetaDataValue(swaggerRequest),
+            ..defaultTo = _getDefaultMetaDataValue(swaggerRequest, swaggerRoot),
         );
 
         if (_isDio) {
@@ -834,7 +834,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     definedParameters.addAll(root.parameters);
     definedParameters.addAll(root.components?.parameters ?? {});
 
-    final securityParameters = swaggerRequest.security
+    // Only the operation's own security adds parameters. The global security
+    // would add new parameters to methods that existing users already call.
+    final securityParameters = (swaggerRequest.security ?? [])
         .map((e) => root.securityDefinitions[e])
         .nonNulls;
 
@@ -1448,9 +1450,32 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return '';
   }
 
-  String getChopperClientContent(String className, String host, String basePath) {
+  /// Base URL that `create()` uses when it gets none: the first OpenAPI 3
+  /// server, or `host` and `basePath` of a Swagger 2 spec.
+  String _getDefaultBaseUrl(SwaggerRoot root) {
+    final server = root.servers.firstOrNull;
+
+    if (server == null) {
+      return 'http://${root.host}${root.basePath}';
+    }
+
+    var url = server.url;
+    server.variables.forEach((name, variable) {
+      url = url.replaceAll('{$name}', variable.defaultValue);
+    });
+
+    // A relative server URL such as '/api' gets 'http://' in front, as a
+    // Swagger 2 spec with a basePath and no host does.
+    if (!url.contains('://')) {
+      return 'http://$url';
+    }
+
+    return url;
+  }
+
+  String getChopperClientContent(String className, String defaultBaseUrl) {
     final baseUrlString = options.withBaseUrl
-        ? "baseUrl:  baseUrl ?? Uri.parse('http://$host$basePath')"
+        ? "baseUrl:  baseUrl ?? Uri.parse('$defaultBaseUrl')"
         : 'baseUrl: baseUrl';
 
     final converterString = options.withConverter
@@ -1476,11 +1501,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return chopperClientBody;
   }
 
-  Code _getDefaultMetaDataValue(SwaggerRequest swaggerRequest) {
+  Code _getDefaultMetaDataValue(SwaggerRequest swaggerRequest, SwaggerRoot swaggerRoot) {
     final tagsString = swaggerRequest.tags.map((tag) => '"$tag"').join(', ');
     final tagsList = tagsString.isNotEmpty ? '[$tagsString]' : '[]';
     final description = formatMethodDescription(swaggerRequest.description);
     final summary = formatMethodDescription(swaggerRequest.summary);
+    final security = swaggerRequest.security ?? swaggerRoot.security;
 
     return Code('''
 const $kSwaggerMetaData(
@@ -1489,7 +1515,7 @@ const $kSwaggerMetaData(
   operationId: '${swaggerRequest.operationId}',
   consumes: ${swaggerRequest.consumes.map((c) => '"$c"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.consumes.map((c) => '"$c"').join(', ')}]'},
   produces: ${swaggerRequest.produces.map((p) => '"$p"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.produces.map((p) => '"$p"').join(', ')}]'},
-  security: ${swaggerRequest.security.map((s) => '"$s"').join(', ').isEmpty ? '[]' : '[${swaggerRequest.security.map((s) => '"$s"').join(', ')}]'},
+  security: ${security.map((s) => '"$s"').join(', ').isEmpty ? '[]' : '[${security.map((s) => '"$s"').join(', ')}]'},
   tags: $tagsList,
   deprecated: ${swaggerRequest.deprecated},
 )''');
