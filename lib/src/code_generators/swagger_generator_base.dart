@@ -76,6 +76,21 @@ abstract class SwaggerGeneratorBase {
     return '${docLines.join('\n')}\n';
   }
 
+  // The requests, models and enums generators all ask this, so they agree on
+  // which operations get code.
+  bool isPathIncluded(String path) {
+    if (options.excludePaths.any((excludePath) => RegExp(excludePath).hasMatch(path))) {
+      return false;
+    }
+
+    if (options.includePaths.isNotEmpty &&
+        !options.includePaths.any((includePath) => RegExp(includePath).hasMatch(path))) {
+      return false;
+    }
+
+    return true;
+  }
+
   String generateEnumName(String className, String enumName) {
     return getValidatedClassName('${className.capitalize}_$enumName');
   }
