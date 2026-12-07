@@ -78,6 +78,7 @@ GeneratorOptions _$GeneratorOptionsFromJson(Map json) => GeneratorOptions(
           ?.map((e) => e as String)
           .toList() ??
       const [],
+  servicePerTag: json['service_per_tag'] as bool? ?? false,
   inputUrls:
       (json['input_urls'] as List<dynamic>?)
           ?.map((e) => InputUrl.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -182,6 +183,7 @@ Map<String, dynamic> _$GeneratorOptionsToJson(
   'exclude_paths': instance.excludePaths,
   'include_tags': instance.includeTags,
   'exclude_tags': instance.excludeTags,
+  'service_per_tag': instance.servicePerTag,
   'custom_annotations': instance.customAnnotations,
   'http_client': _$HttpClientTypeEnumMap[instance.httpClient]!,
   'generate_doc_comments': instance.generateDocComments,

@@ -82,6 +82,7 @@ targets:
 | `exclude_paths` | `[]` | `false` | List<String> of Regex If not empty -exclude paths matching reges |
 | `include_tags` | `[]` | `false` | List of tag names. If not empty, only operations that have at least one of these tags are generated. See [Operation filters](#operation-filters). |
 | `exclude_tags` | `[]` | `false` | List of tag names. Operations that have any of these tags are not generated. See [Operation filters](#operation-filters). |
+| `service_per_tag` | `false` | `false` | If option is true, every tag gets its own service class with the operations of that tag, next to the class of the file. See [Service per tag](#service-per-tag). |
 | `classes_with_nullabe_lists` | [] | `false` | List of regex strings. If class name matches any of regex - list properties will have default value `null`. Otherwise it will be empty list. If you used `use_default_null_for_lists: true`, just set `.*` value for this property and result will be same.  Check [example](https://github.com/epam-cross-platform-lab/swagger-dart-code-generator/blob/master/example/build.yaml) for more details |
 | `build_only_models` | `false` | `false` | If option is true, chopper classes will not be generated. |
 | `http_client` | `chopper` | `false` | HTTP client the generated services use: `chopper` or `dio`. Any other value fails the build. See [Dio client](#dio-client). |
@@ -141,6 +142,59 @@ Details:
 - A skipped operation gets no service method (Chopper and Dio), so also no `generatedMapping` entry and no metadata. The classes and enums made only for it are not generated either: its inline response and request body classes (`OwnersGet$Response`, `OwnersPost$RequestBody`) and the enums of its parameters and inline responses (`OwnersGetSort`).
 - Models of `components.schemas` (OpenAPI 3) and `definitions` (Swagger 2) are all still generated, also those that only skipped operations use. The same goes for `components.responses`, `components.requestBodies` and `components.parameters`, and for their enums.
 - With `include_paths` or `exclude_paths` the output differs from earlier versions, which matched these against the HTTP method (`get`, `post`) instead of the path when collecting inline response classes. The response classes of included operations were missing with `include_paths`, and a regular expression that matches `get` removed those of every GET operation: they are generated now. The inline classes and enums of excluded operations were generated: they are not anymore.
+
+### **Service per tag**
+
+By default all operations of a spec file are in one service class named after the file: `gap_api.yaml` gives `GapApi`. With `service_per_tag: true` every tag gets its own class in the same `gap_api.swagger.dart`:
+
+```yaml
+service_per_tag: true
+```
+
+```dart
+GapApi        // operations without tags
+GapApiAnimals // operations tagged animals
+GapApiOwners
+GapApiEvents
+```
+
+- An operation goes to the class of its first tag. An operation tagged `[animals, owners]` is only in `GapApiAnimals`.
+- The class name is the name of the file class followed by the tag in PascalCase: `pet store`, `pet-store` and `Pet/Store` give `GapApiPetStore`, `v1.users` gives `GapApiV1Users`, `123abc` gives `GapApi123abc`. Tags that give the same name share one class. A tag without ASCII letters or digits (`用户`) gives no name, so its operations stay in `GapApi`. `cut_from_model_names` is applied to tags as to every other name.
+- `GapApi` comes first, the tag classes follow in the order their tags first appear in `paths`.
+- `GapApi` is always generated, also when every operation has a tag (it then only has `create()`), because `client_index.dart` exports it by name: `export 'gap_api.swagger.dart' show GapApi;`. The tag classes are not exported there, import them from `gap_api.swagger.dart`.
+- Each class is a full service with its own `create()`, for Chopper and for Dio. The methods are the same as without the option. Models, enums, `generatedMapping` and metadata do not change.
+- With `generate_doc_comments: true` a class gets the `description` of its tag from the root `tags` list as doc comment.
+- `include_tags` and `exclude_tags` choose the operations first, then these are grouped by their first tag: with `include_tags: [owners]` the operation tagged `[animals, owners]` is generated, in `GapApiAnimals`.
+- chopper_generator writes its `// ignore_for_file: type=lint` header once per class, so `dart analyze` reports a `duplicate_ignore` warning in `gap_api.swagger.chopper.dart` for every class after the first one.
+
+Services can share one client. For Chopper, make the `ChopperClient` yourself and pass it to `create`:
+
+```dart
+import 'package:chopper/chopper.dart';
+import 'generated/gap_api.swagger.dart';
+
+final client = ChopperClient(
+  baseUrl: Uri.parse('https://gap.example.test/api'),
+  converter: $JsonSerializableConverter(),
+);
+
+final animals = GapApiAnimals.create(client: client);
+final owners = GapApiOwners.create(client: client);
+```
+
+`create(client: client)` uses the client as it is: the base url of the spec and `$JsonSerializableConverter()` are only set by `create()` when it makes its own client, so give them to your client (with interceptors, authenticator and so on as you need). `services:` can stay empty. It is only used by `client.getService<GapApiAnimals>()`, which throws for a service that is not in `services:`.
+
+For Dio, pass one `Dio` to every class:
+
+```dart
+import 'package:dio/dio.dart';
+import 'generated/gap_api.swagger.dart';
+
+final dio = Dio(BaseOptions(baseUrl: 'https://gap.example.test/api'));
+
+final animals = GapApiAnimals(dio); // or GapApiAnimals.create(client: dio)
+final owners = GapApiOwners(dio);
+```
 
 ### **Default Value Map for model generation**
 
