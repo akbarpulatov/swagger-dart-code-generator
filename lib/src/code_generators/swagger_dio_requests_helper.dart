@@ -185,7 +185,7 @@ class SwaggerDioRequestsHelper {
     required String docComment,
   }) {
     final baseUrl = options.withBaseUrl
-        ? "(baseUrl ?? Uri.parse('$defaultBaseUrl')).toString()"
+        ? '(baseUrl ?? Uri.parse(${_literal(defaultBaseUrl)})).toString()'
         : "baseUrl?.toString() ?? ''";
 
     final createMethod = Method(

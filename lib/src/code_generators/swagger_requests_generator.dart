@@ -917,7 +917,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     return [
       if (isDeprecated) refer('deprecated'),
       refer(requestType.toUpperCase()).call([], {
-        kPath: literalString(path),
+        // chopper_generator copies the path into a string literal of its own
+        // without escaping it, so a `$` (as in the OData path `/$count`) must
+        // reach it as `\$`.
+        kPath: literalString(path.replaceAll(r'$', r'\\\$')),
         if (hasOptionalBody && !isUrlencoded) 'optionalBody': refer(true.toString()),
         if (isUrlencoded) 'headers': refer('{contentTypeKey: formEncodedHeaders}'),
         if (includeNullQueryVars) kIncludeNullQueryVars: refer(true.toString()),
@@ -940,7 +943,11 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           _createSummaryParameters(parameter, componentsParameters),
     );
 
-    final formattedDescription = methodDescription.split('\n').join('\n///');
+    // A carriage return alone would end the comment line as well.
+    final formattedDescription = methodDescription
+        .replaceAll(RegExp(r'\r(?!\n)'), '\n')
+        .split('\n')
+        .join('\n///');
 
     return [
       '///$formattedDescription',
@@ -1897,7 +1904,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   String getChopperClientContent(String className, String defaultBaseUrl) {
     final baseUrlString = options.withBaseUrl
-        ? "baseUrl:  baseUrl ?? Uri.parse('$defaultBaseUrl')"
+        ? 'baseUrl:  baseUrl ?? Uri.parse(${ParameterSerialization.dartString(defaultBaseUrl)})'
         : 'baseUrl: baseUrl';
 
     final converterString = options.withConverter
