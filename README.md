@@ -106,6 +106,7 @@ targets:
 | `generate_doc_comments` | `false` | `false` | If option is true, the `description` of schemas, properties and enums is written as `///` doc comments. See [Doc comments](#doc-comments). |
 | `use_schema_default_values` | `false` | `false` | If option is true, the `default` of model properties is used for strings, numbers, enums and arrays too, not only for booleans. See [Schema default values](#schema-default-values). |
 | `use_parameter_default_values` | `false` | `false` | If option is true, the `default` of request parameters becomes the default value of the parameters of the generated methods. See [Parameter default values](#parameter-default-values). |
+| `typed_additional_properties` | `false` | `false` | If option is true, objects that only have `additionalProperties` become `Map<String, T>` with the type of the values, and such schemas become typedefs. See [Typed additional properties](#typed-additional-properties). |
 
 
 
@@ -286,6 +287,55 @@ Future<chopper.Response> petsGet({
 - Strings, integers, numbers, booleans, enums (also the enums generated for inline `enum` parameters) and arrays of these get a default. `number` parameters are `num`, so `default: 1` stays `1`.
 - Query, header, cookie and Swagger 2 `formData` parameters get a default. Required parameters do not (a required Dart parameter can not have a default), nor do body parameters and the fields of OpenAPI 3 `multipart/form-data` and `application/x-www-form-urlencoded` request bodies.
 - A `default` is ignored for `DateTime` parameters and objects, and when its JSON type does not fit the parameter (`default: "20"` on an `integer`). A `default_header_values_map` value wins over the `default` of a header.
+
+### **Typed additional properties**
+
+Without this option an object property with `additionalProperties` is a `Map<String, dynamic>`, and a schema that only has `additionalProperties` becomes an empty class. With `typed_additional_properties: true` an object with `additionalProperties` and no `properties` gets the type of its values:
+
+```yaml
+Scores: {type: object, additionalProperties: {type: integer}}
+DogsByName: {type: object, additionalProperties: {$ref: '#/components/schemas/Dog'}}
+Holder:
+  type: object
+  properties:
+    counts: {type: object, additionalProperties: {type: integer}}
+    lists: {type: object, additionalProperties: {type: array, items: {type: string}}}
+    nested: {type: object, additionalProperties: {type: object, additionalProperties: {type: number}}}
+    dates: {type: object, additionalProperties: {type: string, format: date-time}}
+    scores: {$ref: '#/components/schemas/Scores'}
+    listOfMaps: {type: array, items: {type: object, additionalProperties: {type: integer}}}
+```
+
+```dart
+typedef Scores = Map<String, int>;
+
+Scores scoresFromJson(Map<String, dynamic> json) =>
+    json.map((k, e) => MapEntry(k, (e as num).toInt()));
+
+typedef DogsByName = Map<String, Dog>;
+
+DogsByName dogsByNameFromJson(Map<String, dynamic> json) =>
+    json.map((k, e) => MapEntry(k, Dog.fromJson(e as Map<String, dynamic>)));
+
+// In Holder:
+final Map<String, int>? counts;
+final Map<String, List<String>>? lists;
+final Map<String, Map<String, double>>? nested;
+final Map<String, DateTime>? dates;
+final Scores? scores;
+final List<Map<String, int>>? listOfMaps;
+```
+
+- The values can be strings, numbers, booleans, `DateTime` (`format: date` / `date-time`), model classes (`$ref`, with `model_postfix`), arrays and nested maps. `additionalProperties: true`, `{}` and values that cannot be typed stay `Map<String, dynamic>`.
+- A schema that only has `additionalProperties` becomes a `typedef` with a `...FromJson` function. Requests and responses of this type work with Chopper and Dio: `GET /scores` returns a `Map<String, int>`, and `DogsByName` holds `Dog` objects. The same applies to Swagger 2 `definitions`.
+- Not supported, these keep the old types:
+  - objects with both `properties` and `additionalProperties` (only the `properties` are generated);
+  - enum values (`Map<String, dynamic>`), because json_serializable drops the `enums.` prefix in `Map<String, enums.X>`;
+  - `type: object` without `additionalProperties`, schemas without `type: object`, and inline request or response bodies (`Object`);
+  - values that are a `$ref` to an array, map, union or unknown schema, and values with a `scalars` format (`dynamic`);
+  - map items of a top-level array schema, which stay an empty `...$Item` class.
+- Values with `format: date` are written as full ISO strings, as in lists of dates.
+- A `oneOf` / `anyOf` branch that points to such a schema is read as a plain map (`fromMap` / `asMap`), so a union with a `discriminator` and such a branch is no longer a sealed class.
 
 ### **Overriden Models Implementation**
 

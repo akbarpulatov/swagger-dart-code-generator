@@ -141,6 +141,10 @@ class SwaggerSchema {
   @JsonKey(name: 'additionalProperties', fromJson: _additionalsFromJson)
   bool hasAdditionalProperties;
 
+  /// Schema of the values when `additionalProperties` is a schema.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  SwaggerSchema? additionalPropertiesSchema;
+
   List<String>? enumNames;
 
   factory SwaggerSchema.fromJson(Map<String, dynamic> json) =>
@@ -149,7 +153,9 @@ class SwaggerSchema {
         ..enumNames = ((json[kEnumNames] ?? json[kEnumVarnames]) as List?)
             ?.map((e) => e as String)
             .toList()
-        ..isNullable = (json[kIsNullable] ?? json[kNullable] ?? false) as bool;
+        ..isNullable = (json[kIsNullable] ?? json[kNullable] ?? false) as bool
+        ..additionalPropertiesSchema =
+            _additionalPropertiesSchemaFromJson(json[kAdditionalProperties]);
 
   Map<String, dynamic> toJson() => {
         ..._$SwaggerSchemaToJson(this),
@@ -158,6 +164,14 @@ class SwaggerSchema {
 }
 
 bool _additionalsFromJson(dynamic value) => value != false;
+
+SwaggerSchema? _additionalPropertiesSchemaFromJson(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return SwaggerSchema.fromJson(value);
+  }
+
+  return null;
+}
 
 List<String> _requiredFromJson(dynamic value) {
   if (value is List) {

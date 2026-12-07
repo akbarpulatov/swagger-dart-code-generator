@@ -209,7 +209,8 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
         !schema.isListEnum &&
         !schema.isUnion &&
         schema.anyOf.isEmpty &&
-        schema.type != kArray;
+        schema.type != kArray &&
+        !isTypedMap(schema);
   }
 
   bool _generatesToJson(String className) {
@@ -562,6 +563,15 @@ mixin SwaggerUnionsGenerator on SwaggerGeneratorBase {
       if (schema.anyOf.isNotEmpty) {
         // Kept as `typedef X = Object` / `Map<String, dynamic>`.
         return null;
+      }
+
+      if (isTypedMap(schema)) {
+        // A typedef, read as a plain map like an inline object branch.
+        return const _UnionBranch(
+          kind: _BranchKind.map,
+          dartType: 'Map<String, dynamic>',
+          suffix: 'Map',
+        );
       }
 
       return _UnionBranch(

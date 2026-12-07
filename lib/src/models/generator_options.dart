@@ -49,6 +49,7 @@ class GeneratorOptions {
     this.generateDocComments = false,
     this.useSchemaDefaultValues = false,
     this.useParameterDefaultValues = false,
+    this.typedAdditionalProperties = false,
   });
 
   /// Build options from a JSON map.
@@ -118,6 +119,10 @@ class GeneratorOptions {
   /// Use the `default` of query, header, cookie and form parameters as the
   /// default value of the parameters of the generated methods.
   final bool useParameterDefaultValues;
+
+  /// Type objects that only have `additionalProperties` as
+  /// `Map<String, T>`, with `T` the type of the values.
+  final bool typedAdditionalProperties;
 
   /// Convert this options instance to JSON.
   Map<String, dynamic> toJson() => _$GeneratorOptionsToJson(this);

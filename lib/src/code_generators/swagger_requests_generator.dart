@@ -57,6 +57,28 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }();
   }
 
+  /// Names of the typedefs generated for [isTypedMap] schemas, set by
+  /// [generate]. They are decoded by a `...FromJson` function, a typedef has
+  /// no `fromJsonFactory`.
+  Set<String> _typedMapNames = {};
+
+  Set<String> _getTypedMapNames(SwaggerRoot root) {
+    final overriddenNames = options.overridenModels.expand((e) => e.overridenModels).toSet();
+    final responses = root.components?.responses ?? {};
+    final schemas = {
+      ...root.definitions,
+      ...?root.components?.schemas,
+      for (final MapEntry(:key, :value) in responses.entries) '$key\$$kResponse': value,
+    };
+
+    return schemas.entries
+        .where((e) => isTypedMap(e.value))
+        .map((e) => getValidatedClassName(e.key.pascalCase))
+        .where((name) => !overriddenNames.contains(name))
+        .map((name) => '$name${options.modelPostfix}')
+        .toSet();
+  }
+
   String generate({
     required SwaggerRoot swaggerRoot,
     required String className,
@@ -68,6 +90,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     _serializationHelpers.clear();
+    _typedMapNames = _getTypedMapNames(swaggerRoot);
 
     final services = _getAllMethodsContent(
       swaggerRoot: swaggerRoot,
@@ -863,8 +886,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     allModels.toSet().forEach((model) {
       final validatedName = getValidatedClassName(model);
-      allModelsString +=
-          'generatedMapping.putIfAbsent($validatedName, () => $validatedName.fromJsonFactory);\n';
+      final factory = _typedMapNames.contains(validatedName)
+          ? '${validatedName.camelCase}FromJson'
+          : '$validatedName.fromJsonFactory';
+      allModelsString += 'generatedMapping.putIfAbsent($validatedName, () => $factory);\n';
     });
 
     return Code('$allModelsString\nreturn _$publicMethodName($parametersListString);');

@@ -143,6 +143,8 @@ GeneratorOptions _$GeneratorOptionsFromJson(Map json) => GeneratorOptions(
   useSchemaDefaultValues: json['use_schema_default_values'] as bool? ?? false,
   useParameterDefaultValues:
       json['use_parameter_default_values'] as bool? ?? false,
+  typedAdditionalProperties:
+      json['typed_additional_properties'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$GeneratorOptionsToJson(
@@ -191,6 +193,7 @@ Map<String, dynamic> _$GeneratorOptionsToJson(
   'generate_doc_comments': instance.generateDocComments,
   'use_schema_default_values': instance.useSchemaDefaultValues,
   'use_parameter_default_values': instance.useParameterDefaultValues,
+  'typed_additional_properties': instance.typedAdditionalProperties,
 };
 
 const _$HttpClientTypeEnumMap = {
