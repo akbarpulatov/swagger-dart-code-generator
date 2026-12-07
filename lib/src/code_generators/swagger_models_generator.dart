@@ -178,6 +178,11 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
         }
       }
 
+      // The class also gets the properties its parent inherits with allOf.
+      for (final entry in getModelProperties(schema, classes, classes).entries) {
+        properties.putIfAbsent(entry.key, () => entry.value);
+      }
+
       final shouldUseItemsProperties = schema.items?.properties.isNotEmpty == true;
 
       properties.forEach((propertyKey, propSchema) {
