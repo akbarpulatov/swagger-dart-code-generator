@@ -305,15 +305,9 @@ void main() {
       expect(models, containsCode(r'typedef Rows = List<Rows$ItemDto>;'));
     });
 
-    test(
-      'Should add the postfix to properties with an original reference',
-      () {
-        expect(models, containsCode('final TagDto? legacy;'));
-      },
-      skip:
-          'bug: model_postfix is not added to the type of a property that '
-          'only has `originalRef`',
-    );
+    test('Should add the postfix to properties with an original reference', () {
+      expect(models, containsCode('final TagDto? legacy;'));
+    });
   });
 
   group('include_if_null', () {

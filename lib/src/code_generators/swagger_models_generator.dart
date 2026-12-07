@@ -745,7 +745,7 @@ class $className implements json.JsonConverter<${value.type}, dynamic> {
     var typeName = '';
 
     if (prop.hasOriginalRef) {
-      typeName = getValidatedClassName(prop.originalRef);
+      typeName = '${getValidatedClassName(prop.originalRef)}${options.modelPostfix}';
     }
 
     if (typeName.isEmpty) {
