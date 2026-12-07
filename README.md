@@ -395,7 +395,7 @@ Null values, null list items and null object properties are left out. With `incl
 - `style: matrix`: `;id=5`, `;id=3,4,5`, with `explode: true` `;id=3;id=4;id=5`.
 - Objects with a stated `style` or `explode`: `R,100,G,200`, with `explode: true` `R=100,G=200` (`.R=100.G=200` for `label`, `;R=100;G=200` for `matrix`).
 
-Every item is percent-encoded with `Uri.encodeComponent` (`['a,b', 'c d']` becomes `a%2Cb,c%20d`). An empty array writes nothing (`;id` with `matrix`). Primitives in `simple` style are sent as before.
+Every item is percent-encoded with `Uri.encodeComponent` (`['a,b', 'c d']` becomes `a%2Cb,c%20d`). An empty array writes nothing (`;id` with `matrix`); Dio then drops the empty path segment (`/items//x` is sent as `/items/x`), as it does for an empty string. Primitives in `simple` style are sent as before.
 
 **Header parameters**: arrays are joined with `,` (Swagger 2: the delimiter of `collectionFormat`), `X-Ids: 1,2,3`, also when the spec states nothing. Before, the generated code for header arrays either did not compile (an `Iterable<String>?` was passed to a `String?` parameter) or sent the text of the Dart list. Objects with a stated `style` or `explode` are sent as `R,100,G,200`, with `explode: true` as `R=100,G=200`. Items are not escaped, so an item that contains the delimiter can not be told from two items. Other headers are sent as before.
 
@@ -404,7 +404,7 @@ Every item is percent-encoded with `Uri.encodeComponent` (`['a,b', 'c d']` becom
 - Only characters a cookie value can not carry are percent-encoded (space, `"`, `,`, `;`, `\`, control and non-ASCII characters), and `%` itself: `a b;c` becomes `a%20b%3Bc`, base64 text like `abc+/=` is sent unchanged.
 - Arrays and objects are written comma separated (`3,4,5`, `R,100,G,200`), also with `explode: true`, which a `Cookie` header can not express.
 - An existing `Cookie` header is merged: its pairs are kept, except those with the name of a sent cookie, and the generated cookies come last (`a=1; session=old` and `session: 'new'` give `a=1; session=new`). With Chopper the existing header is a `Cookie` header parameter of the operation (from the spec or `additional_headers`). With Dio it is the `Cookie` header (name compared case-insensitively) of the client's `BaseOptions.headers`, of the per-call `options.headers` and of a `Cookie` header parameter, the last one that has a value.
-- With Chopper, a `Cookie` header set later by an interceptor replaces the generated one, unless the interceptor merges it.
+- Interceptors run after the generated method, in both clients: a `Cookie` header set by an interceptor replaces the generated one, unless the interceptor merges the two itself.
 
 Differences between the clients:
 
