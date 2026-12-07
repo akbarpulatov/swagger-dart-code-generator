@@ -9,6 +9,7 @@ import 'package:swagger_dart_code_generator/swagger_dart_code_generator.dart';
 import 'package:test/test.dart';
 
 /// The parts of a [BuildStep] the builder uses: the input and the writes.
+/// Like build_runner, it refuses to write the same asset twice.
 class _FakeBuildStep implements BuildStep {
   _FakeBuildStep(String inputPath) : inputId = AssetId('app', inputPath);
 
@@ -27,6 +28,9 @@ class _FakeBuildStep implements BuildStep {
     FutureOr<String> contents, {
     Encoding encoding = utf8,
   }) async {
+    if (written.containsKey(id)) {
+      throw StateError('$id is written twice');
+    }
     written[id] = await contents;
   }
 
@@ -100,9 +104,6 @@ void main() {
   late String inputFolder;
 
   setUp(() async {
-    additionalResultPath = '';
-    allFiledList = {};
-
     // Inside the package: the builder reads its input through a path relative
     // to the current directory, and an AssetId can not leave the package.
     tempDir = await Directory('.dart_tool').createTemp('builder_test_');
@@ -204,13 +205,15 @@ void main() {
 
     test('registers the index and mapping files on the first input only', () {
       final paths = [addSpec('pet.json'), addSpec('store.json')];
+      final builder = newBuilder();
 
-      final extensions = newBuilder().buildExtensions;
-      final other = paths.firstWhere((path) => path != additionalResultPath);
+      final extensions = builder.buildExtensions;
+      final first = builder.additionalResultPath;
+      final other = paths.firstWhere((path) => path != first);
 
-      expect(paths, contains(additionalResultPath));
+      expect(paths, contains(first));
       expect(
-        extensions[additionalResultPath],
+        extensions[first],
         containsAll(['$_out/client_index.dart', '$_out/client_mapping.dart']),
       );
       expect(extensions[other], isNot(contains('$_out/client_index.dart')));
@@ -228,10 +231,11 @@ void main() {
 
     test('adds the inputs to allFiledList', () {
       final paths = [addSpec('pet.json'), addSpec('store.json')];
+      final builder = newBuilder();
 
-      newBuilder().buildExtensions;
+      builder.buildExtensions;
 
-      expect(allFiledList, unorderedEquals(paths));
+      expect(builder.allFiledList, unorderedEquals(paths));
     });
 
     test('is computed once', () {
@@ -305,42 +309,62 @@ void main() {
 
       test('adds the file_name or the url to allFiledList', () {
         addSpec('pet.json');
-
-        newBuilder({
+        final builder = newBuilder({
           'input_urls': [
             {'url': 'http://127.0.0.1:1/specs/store.json'},
             {'url': 'http://127.0.0.1:1/download', 'file_name': 'user.json'},
           ],
-        }).buildExtensions;
+        });
+
+        builder.buildExtensions;
 
         expect(
-          allFiledList,
+          builder.allFiledList,
           containsAll(['http://127.0.0.1:1/specs/store.json', 'user.json']),
         );
       });
 
       test('creates an empty first input from the first url', () {
-        final extensions = newBuilder({
+        final builder = newBuilder({
           'input_urls': [
             {'url': 'http://127.0.0.1:1/specs/pet.json'},
             {'url': 'http://127.0.0.1:1/specs/store.json'},
           ],
-        }).buildExtensions;
+        });
+
+        final extensions = builder.buildExtensions;
 
         final pet = '${inputFolder}pet.json';
-        expect(additionalResultPath, pet);
+        expect(builder.additionalResultPath, pet);
         expect(extensions.keys, [pet]);
         expect(File(pet).readAsStringSync(), isEmpty);
       });
 
       test('names the created first input after file_name', () {
-        newBuilder({
+        final builder = newBuilder({
           'input_urls': [
             {'url': 'http://127.0.0.1:1/download', 'file_name': 'pet.json'},
           ],
-        }).buildExtensions;
+        });
 
-        expect(additionalResultPath, '${inputFolder}pet.json');
+        builder.buildExtensions;
+
+        expect(builder.additionalResultPath, '${inputFolder}pet.json');
+      });
+
+      test('creates the first input inside an input_folder without a '
+          'trailing slash', () {
+        final builder = newBuilder({
+          'input_folder': '${tempDir.path}/input',
+          'input_urls': [
+            {'url': 'http://127.0.0.1:1/specs/pet.json'},
+          ],
+        });
+
+        builder.buildExtensions;
+
+        expect(builder.additionalResultPath, '${inputFolder}pet.json');
+        expect(File('${tempDir.path}/inputpet.json').existsSync(), isFalse);
       });
     });
   });
@@ -350,7 +374,9 @@ void main() {
       final paths = [addSpec('pet.json'), addSpec('store.json')];
       final builder = newBuilder();
       builder.buildExtensions;
-      final other = paths.firstWhere((path) => path != additionalResultPath);
+      final other = paths.firstWhere(
+        (path) => path != builder.additionalResultPath,
+      );
       final name = p.basenameWithoutExtension(other);
 
       final step = await runBuild(builder, other);
@@ -440,7 +466,7 @@ void main() {
       final builder = newBuilder();
       builder.buildExtensions;
 
-      final step = await runBuild(builder, additionalResultPath);
+      final step = await runBuild(builder, builder.additionalResultPath);
 
       final index = step.fileAt('$_out/client_index.dart');
       expect(index, contains("export 'pet.swagger.dart' show Pet;"));
@@ -504,25 +530,40 @@ void main() {
 
         expect(step.writtenPaths, contains('$_out/client_index.dart'));
       },
-      skip:
-          'bug: additionalResultPath and allFiledList are globals shared by '
-          'all builder instances',
     );
+
+    test('the index leaves out the inputs of a second builder', () async {
+      final pet = addSpec('pet.json');
+      final first = newBuilder();
+      first.buildExtensions;
+
+      final otherFolder = '${tempDir.path}/other/';
+      await Directory(otherFolder).create();
+      File('${otherFolder}store.json').writeAsStringSync(_spec);
+      newBuilder({'input_folder': otherFolder}).buildExtensions;
+
+      final step = await runBuild(first, pet);
+
+      expect(
+        step.fileAt('$_out/client_index.dart'),
+        isNot(contains('store.swagger.dart')),
+      );
+    });
   });
 
   group('build with input_urls', () {
     test('the first input downloads the input urls', () async {
       final pet = addSpec('pet.json');
-      final server = await _serve({'/specs/store.json': _yamlSpec});
+      final server = await _serve({'/specs/store.yaml': _yamlSpec});
       final builder = newBuilder({
         'input_urls': [
-          {'url': _url(server, 'specs/store.json')},
+          {'url': _url(server, 'specs/store.yaml')},
         ],
       });
 
       await runBuild(builder, pet);
 
-      expect(File('${inputFolder}store.json').readAsStringSync(), _yamlSpec);
+      expect(File('${inputFolder}store.yaml').readAsStringSync(), _yamlSpec);
     });
 
     test('a download is saved under its file_name', () async {
@@ -539,8 +580,22 @@ void main() {
       expect(File('${inputFolder}store.json').readAsStringSync(), _spec);
     });
 
+    test('the first input writes the files of the input urls', () async {
+      final pet = addSpec('pet.json');
+      final server = await _serve({'/specs/store.json': _spec});
+      final builder = newBuilder({
+        'input_urls': [
+          {'url': _url(server, 'specs/store.json')},
+        ],
+      });
+
+      final step = await runBuild(builder, pet);
+
+      expect(step.writtenPaths, contains('$_out/store.swagger.dart'));
+    });
+
     test(
-      'the first input writes the files of the input urls',
+      'the files of the input urls are declared on the first input',
       () async {
         final pet = addSpec('pet.json');
         final server = await _serve({'/specs/store.json': _spec});
@@ -552,12 +607,50 @@ void main() {
 
         final step = await runBuild(builder, pet);
 
-        expect(step.writtenPaths, contains('$_out/store.swagger.dart'));
+        expect(builder.buildExtensions[pet], containsAll(step.writtenPaths));
       },
-      skip:
-          'bug: the files of a downloaded spec are written only by the next '
-          'build, but client_index.dart exports them already',
     );
+
+    test('reads a downloaded .yaml spec as YAML', () async {
+      final pet = addSpec('pet.json');
+      final server = await _serve({'/specs/store.yaml': _yamlSpec});
+      final builder = newBuilder({
+        'input_urls': [
+          {'url': _url(server, 'specs/store.yaml')},
+        ],
+      });
+
+      final step = await runBuild(builder, pet);
+
+      expect(
+        step.fileAt('$_out/store.swagger.dart'),
+        contains('abstract class Store extends ChopperService'),
+      );
+    });
+
+    test('an input url already in the input folder is left to its own '
+        'input', () async {
+      final paths = [addSpec('pet.json'), addSpec('store.json')];
+      final server = await _serve({
+        '/specs/pet.json': _spec,
+        '/specs/store.json': _spec,
+      });
+      final builder = newBuilder({
+        'input_urls': [
+          {'url': _url(server, 'specs/pet.json')},
+          {'url': _url(server, 'specs/store.json')},
+        ],
+      });
+      builder.buildExtensions;
+      final other = paths.firstWhere(
+        (path) => path != builder.additionalResultPath,
+      );
+      final name = p.basenameWithoutExtension(other);
+
+      final step = await runBuild(builder, builder.additionalResultPath);
+
+      expect(step.writtenPaths, isNot(contains('$_out/$name.swagger.dart')));
+    });
 
     test('the index exports the services of the input urls', () async {
       final pet = addSpec('pet.json');
@@ -585,7 +678,9 @@ void main() {
         ],
       });
       builder.buildExtensions;
-      final other = paths.firstWhere((path) => path != additionalResultPath);
+      final other = paths.firstWhere(
+        (path) => path != builder.additionalResultPath,
+      );
 
       await runBuild(builder, other);
 
@@ -608,7 +703,66 @@ void main() {
       );
     });
 
-    test('saves the body of a 404 answer as the spec', () async {
+    test('with an empty input folder the first url also writes the files of '
+        'the other urls', () async {
+      final server = await _serve({
+        '/specs/pet.json': _spec,
+        '/specs/store.json': _spec,
+      });
+      final builder = newBuilder({
+        'input_urls': [
+          {'url': _url(server, 'specs/pet.json')},
+          {'url': _url(server, 'specs/store.json')},
+        ],
+      });
+
+      final step = await runBuild(builder, '${inputFolder}pet.json');
+
+      expect(
+        step.writtenPaths,
+        containsAll(['$_out/pet.swagger.dart', '$_out/store.swagger.dart']),
+      );
+    });
+
+    test('builds the first url when its file_name has a dash', () async {
+      final server = await _serve({'/download': _spec});
+      final builder = newBuilder({
+        'input_urls': [
+          {'url': _url(server, 'download'), 'file_name': 'pet-store.json'},
+        ],
+      });
+
+      final step = await runBuild(builder, '${inputFolder}pet_store.json');
+
+      expect(step.writtenPaths, contains('$_out/pet_store.swagger.dart'));
+    });
+
+    test(
+      'a failed download fails the build with the url and the status',
+      () async {
+        final pet = addSpec('pet.json');
+        final server = await _serve({});
+        final url = _url(server, 'specs/store.json');
+        final builder = newBuilder({
+          'input_urls': [
+            {'url': url},
+          ],
+        });
+
+        await expectLater(
+          runBuild(builder, pet),
+          throwsA(
+            isA<Exception>().having(
+              (e) => '$e',
+              'message',
+              'Exception: Could not download $url: HTTP status 404',
+            ),
+          ),
+        );
+      },
+    );
+
+    test('a failed download does not become the spec', () async {
       final pet = addSpec('pet.json');
       final server = await _serve({});
       final builder = newBuilder({
@@ -617,34 +771,31 @@ void main() {
         ],
       });
 
-      await runBuild(builder, pet);
+      try {
+        await runBuild(builder, pet);
+      } catch (_) {
+        // Failing the build is fine, saving the error page as a spec is not.
+      }
 
-      expect(File('${inputFolder}store.json').readAsStringSync(), 'Not Found');
+      expect(File('${inputFolder}store.json').existsSync(), isFalse);
     });
 
-    test(
-      'a failed download does not become the spec',
-      () async {
-        final pet = addSpec('pet.json');
-        final server = await _serve({});
-        final builder = newBuilder({
-          'input_urls': [
-            {'url': _url(server, 'specs/store.json')},
-          ],
-        });
+    test('a failed first url leaves its created input empty', () async {
+      final server = await _serve({});
+      final builder = newBuilder({
+        'input_urls': [
+          {'url': _url(server, 'specs/pet.json')},
+        ],
+      });
 
-        try {
-          await runBuild(builder, pet);
-        } catch (_) {
-          // Failing the build is fine, saving the error page as a spec is not.
-        }
+      try {
+        await runBuild(builder, '${inputFolder}pet.json');
+      } catch (_) {
+        // The build fails, see above.
+      }
 
-        expect(File('${inputFolder}store.json').existsSync(), isFalse);
-      },
-      skip:
-          'bug: _download ignores the HTTP status and saves the error body '
-          'as the spec',
-    );
+      expect(File('${inputFolder}pet.json').readAsStringSync(), isEmpty);
+    });
 
     test('throws a ClientException for an unreachable url', () async {
       final pet = addSpec('pet.json');
@@ -678,9 +829,6 @@ void main() {
 
         expect(step.writtenPaths, contains('$_out/pet.swagger.dart'));
       },
-      skip:
-          'bug: without a trailing slash the first url becomes a file next '
-          'to input_folder (lib/swaggerspet.json), whose build fails',
     );
   });
 }
