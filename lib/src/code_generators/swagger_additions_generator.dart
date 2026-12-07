@@ -157,7 +157,9 @@ String? _dateToJson(DateTime? date) {
   ///
   ///[hasValueUnions] is set when the models contain a union whose JSON is not
   ///always an object (e.g. `oneOf: [string, integer]`). The decoder then hands
-  ///such values to the factory of the union instead of returning them as is.
+  ///such values to the factory of the union instead of returning them as is,
+  ///and does not take an array for a list of unions when the union itself can
+  ///be the array. Without it the converter is generated exactly as before.
   String generateCustomJsonConverter(
     String fileName, {
     bool hasValueUnions = false,
@@ -173,6 +175,33 @@ String? _dateToJson(DateTime? date) {
     if (valueFactory is T Function(Object?)) {
       return valueFactory(entity);
     }
+'''
+        : '';
+
+    final decodeList = hasValueUnions
+        ? '''
+  List<T> _decodeList<T>(Iterable values) {
+    final valueFactory = factories[T];
+    if (valueFactory is T Function(Object?)) {
+      return values.where((v) => v != null).map<T>(valueFactory).toList();
+    }
+
+    return values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();
+  }'''
+        : '''
+  List<T> _decodeList<T>(Iterable values) =>
+      values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();''';
+
+    final valueUnionsResponseDecoding = hasValueUnions
+        ? '''
+    final valueFactory = \$jsonDecoder.factories[Item];
+    if (ResultType == Item &&
+        jsonRes.body is Iterable &&
+        valueFactory is Item Function(Object?)) {
+      return jsonRes.copyWith<ResultType>(
+          body: valueFactory(jsonRes.body) as ResultType);
+    }
+
 '''
         : '';
 
@@ -218,8 +247,7 @@ $valueUnionsDecoding
     return jsonFactory(values);
   }
 
-  List<T> _decodeList<T>(Iterable values) =>
-      values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();
+$decodeList
 }
 
 class \$JsonSerializableConverter extends chopper.JsonConverter {
@@ -242,7 +270,7 @@ class \$JsonSerializableConverter extends chopper.JsonConverter {
     }
 
     final jsonRes = await super.convertResponse(response);
-    return jsonRes.copyWith<ResultType>(
+$valueUnionsResponseDecoding    return jsonRes.copyWith<ResultType>(
         body: \$jsonDecoder.decode<Item>(jsonRes.body) as ResultType);
   }
 }

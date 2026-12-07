@@ -768,6 +768,56 @@ void main() {
         isNot(contains('valueFactory')),
       );
     });
+
+    test('Should not split value unions that are arrays themselves', () {
+      final generator = SwaggerAdditionsGenerator(_options());
+
+      final withValueUnions = squash(
+        generator.generateCustomJsonConverter('unions', hasValueUnions: true),
+      );
+
+      // Items of a `List<Union>` response.
+      expect(
+        withValueUnions,
+        contains(
+          'List<T> _decodeList<T>(Iterable values) { '
+          'final valueFactory = factories[T]; '
+          'if (valueFactory is T Function(Object?)) { '
+          'return values.where((v) => v != null).map<T>(valueFactory).toList(); }',
+        ),
+      );
+
+      // A single union response whose body is an array.
+      expect(
+        withValueUnions,
+        contains(
+          'if (ResultType == Item && jsonRes.body is Iterable && '
+          'valueFactory is Item Function(Object?)) { '
+          'return jsonRes.copyWith<ResultType>( '
+          'body: valueFactory(jsonRes.body) as ResultType); }',
+        ),
+      );
+
+      final withoutValueUnions = squash(
+        generator.generateCustomJsonConverter('unions'),
+      );
+
+      expect(
+        withoutValueUnions,
+        contains(
+          'List<T> _decodeList<T>(Iterable values) => '
+          'values.where((v) => v != null).map<T>((v) => decode<T>(v) as T).toList();',
+        ),
+      );
+      expect(
+        withoutValueUnions,
+        contains(
+          'final jsonRes = await super.convertResponse(response); '
+          'return jsonRes.copyWith<ResultType>( '
+          'body: \$jsonDecoder.decode<Item>(jsonRes.body) as ResultType);',
+        ),
+      );
+    });
   });
 }
 
