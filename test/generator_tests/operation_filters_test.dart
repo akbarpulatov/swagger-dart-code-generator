@@ -60,16 +60,52 @@ final _spec = openApiPaths('''
 }
 ''');
 
+final _swagger2Spec = swaggerPaths('''
+{
+  "/pets": {
+    "get": {
+      "tags": ["pets"],
+      "responses": {
+        "200": { "description": "ok", "schema": { "type": "object", "properties": { "name": { "type": "string" } } } }
+      }
+    }
+  },
+  "/stores": {
+    "get": {
+      "tags": ["stores"],
+      "parameters": [{ "name": "city", "in": "query", "type": "string", "enum": ["rome", "oslo"] }],
+      "responses": {
+        "200": { "description": "ok", "schema": { "type": "object", "properties": { "open": { "type": "boolean" } } } }
+      }
+    }
+  }
+}
+''');
+
 GeneratorOptions _options({
   List<String> includePaths = const [],
   List<String> excludePaths = const [],
+  List<String> includeTags = const [],
+  List<String> excludeTags = const [],
+  HttpClientType httpClient = HttpClientType.chopper,
 }) {
   return GeneratorOptions(
     inputFolder: '',
     outputFolder: '',
     includePaths: includePaths,
     excludePaths: excludePaths,
+    includeTags: includeTags,
+    excludeTags: excludeTags,
+    httpClient: httpClient,
   );
+}
+
+/// Names of the public service methods generated for [spec].
+List<String> _methodNames(String spec, GeneratorOptions options) {
+  final requests = generateRequests(spec, options: options);
+  final matches = RegExp(r'>> ([a-z]\w*)\(').allMatches(requests);
+
+  return matches.map((match) => match.group(1)!).toList();
 }
 
 List<String> _enumNames(String spec, GeneratorOptions options) {
@@ -144,5 +180,135 @@ void main() {
         'OwnersGetSort',
       ]);
     });
+  });
+
+  group('include_tags and exclude_tags', () {
+    test('Should generate every operation without tag filters', () {
+      final names = _methodNames(_spec, _options());
+
+      expect(names, ['animalsGet', 'ownersGet', 'ownersPost', 'healthGet']);
+    });
+
+    test('Should generate only operations with an included tag', () {
+      final names = _methodNames(_spec, _options(includeTags: ['owners']));
+
+      expect(names, ['ownersGet', 'ownersPost']);
+    });
+
+    test('Should skip operations with an excluded tag', () {
+      final names = _methodNames(_spec, _options(excludeTags: ['owners']));
+
+      expect(names, ['animalsGet', 'healthGet']);
+    });
+
+    test('Should include an operation when one of its tags is included', () {
+      final names = _methodNames(_spec, _options(includeTags: ['admin']));
+
+      expect(names, ['ownersPost']);
+    });
+
+    test('Should skip an operation when one of its tags is excluded', () {
+      final names = _methodNames(
+        _spec,
+        _options(includeTags: ['owners'], excludeTags: ['admin']),
+      );
+
+      expect(names, ['ownersGet']);
+    });
+
+    test('Should skip untagged operations when include_tags is set', () {
+      final names = _methodNames(
+        _spec,
+        _options(includeTags: ['animals', 'owners']),
+      );
+
+      expect(names, ['animalsGet', 'ownersGet', 'ownersPost']);
+    });
+
+    test('Should match tag names exactly', () {
+      final names = _methodNames(
+        _spec,
+        _options(includeTags: ['Owners', 'own.*']),
+      );
+
+      expect(names, isEmpty);
+    });
+
+    test('Should apply include_paths together with tags', () {
+      final names = _methodNames(
+        _spec,
+        _options(includePaths: ['^/owners'], excludeTags: ['admin']),
+      );
+
+      expect(names, ['ownersGet']);
+    });
+
+    test('Should apply exclude_paths together with tags', () {
+      final names = _methodNames(
+        _spec,
+        _options(
+          excludePaths: ['^/animals'],
+          includeTags: ['animals', 'owners'],
+        ),
+      );
+
+      expect(names, ['ownersGet', 'ownersPost']);
+    });
+
+    test('Should filter Dio services by tag', () {
+      final names = _methodNames(
+        _spec,
+        _options(includeTags: ['owners'], httpClient: HttpClientType.dio),
+      );
+
+      expect(names, ['ownersGet', 'ownersPost']);
+    });
+
+    test('Should leave no mapping or metadata of a skipped operation', () {
+      final requests = generateRequests(
+        _spec,
+        options: _options(excludeTags: ['owners']),
+      );
+
+      expect(requests, isNot(contains('Owners')));
+      expect(requests, isNot(contains('"owners"')));
+      expect(requests, contains('"animals"'));
+    });
+
+    test('Should not generate the models of skipped operations', () {
+      final models = generateModels(
+        _spec,
+        options: _options(excludeTags: ['owners']),
+      );
+
+      expect(models, isNot(contains('Owners')));
+      expect(models, containsCode(r'class AnimalsGet$Response{'));
+      expect(models, containsCode(r'class HealthGet$Response{'));
+    });
+
+    test('Should not generate the enums of skipped operations', () {
+      final names = _enumNames(_spec, _options(includeTags: ['animals']));
+
+      expect(names, ['AnimalsGetKind']);
+    });
+
+    test('Should filter Swagger 2 operations by tag', () {
+      final options = _options(includeTags: ['stores']);
+
+      expect(_methodNames(_swagger2Spec, options), ['storesGet']);
+      expect(_enumNames(_swagger2Spec, options), ['StoresGetCity']);
+    });
+
+    test(
+      'Should not generate models and enums of skipped Swagger 2 operations',
+      () {
+        final options = _options(includeTags: ['pets']);
+        final models = generateModels(_swagger2Spec, options: options);
+
+        expect(models, containsCode(r'class PetsGet$Response{'));
+        expect(models, isNot(contains('Stores')));
+        expect(_enumNames(_swagger2Spec, options), isEmpty);
+      },
+    );
   });
 }

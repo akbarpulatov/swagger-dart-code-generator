@@ -159,7 +159,7 @@ ${allEnums.map((e) => e.toString()).join('\n')}
     swaggerRoot.paths.forEach((String path, SwaggerPath swaggerPath) {
       swaggerPath.requests
           .forEach((String requestType, SwaggerRequest swaggerRequest) {
-        if (!isPathIncluded(path)) {
+        if (!isOperationIncluded(path, swaggerRequest)) {
           return;
         }
 

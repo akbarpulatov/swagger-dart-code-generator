@@ -194,7 +194,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           return;
         }
 
-        if (!isPathIncluded(path)) {
+        if (!isOperationIncluded(path, swaggerRequest)) {
           return;
         }
 

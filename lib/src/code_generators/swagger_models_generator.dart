@@ -229,7 +229,7 @@ abstract class SwaggerModelsGenerator extends SwaggerGeneratorBase with SwaggerU
           return;
         }
 
-        if (!isPathIncluded(key)) {
+        if (!isOperationIncluded(key, request)) {
           return;
         }
 
@@ -2214,7 +2214,7 @@ $allHashComponents;
           return;
         }
 
-        if (!isPathIncluded(pathKey)) {
+        if (!isOperationIncluded(pathKey, request)) {
           return;
         }
 
