@@ -30,6 +30,7 @@ SwaggerRequestParameter _$SwaggerRequestParameterFromJson(
   format: json['format'] as String?,
   style: _styleFromJson(json['style']),
   explode: _explodeFromJson(json['explode']),
+  defaultValue: json['default'],
 );
 
 Map<String, dynamic> _$SwaggerRequestParameterToJson(
@@ -47,6 +48,7 @@ Map<String, dynamic> _$SwaggerRequestParameterToJson(
   'collectionFormat': instance.collectionFormat,
   'style': instance.style,
   'explode': instance.explode,
+  'default': instance.defaultValue,
   'schema': instance.schema,
   'items': instance.items,
   'key': instance.key,

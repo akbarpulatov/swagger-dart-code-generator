@@ -23,6 +23,7 @@ class SwaggerRequestParameter {
     this.format,
     this.style,
     this.explode,
+    this.defaultValue,
   });
 
   @JsonKey(name: 'in')
@@ -66,6 +67,10 @@ class SwaggerRequestParameter {
   /// OpenAPI 3 `explode`, `null` when the spec does not state it.
   @JsonKey(name: 'explode', fromJson: _explodeFromJson)
   bool? explode;
+
+  /// Swagger 2 `default`, OpenAPI 3 states it in the [schema].
+  @JsonKey(name: 'default')
+  Object? defaultValue;
 
   @JsonKey(name: 'schema')
   SwaggerSchema? schema;
