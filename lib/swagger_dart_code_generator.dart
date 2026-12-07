@@ -13,8 +13,6 @@ import 'package:http/http.dart' as http;
 SwaggerDartCodeGenerator swaggerCodeBuilder(BuilderOptions options) =>
     SwaggerDartCodeGenerator(options);
 
-const _inputFileExtensions = ['.swagger', '.json', '.yaml'];
-
 String additionalResultPath = '';
 Set<String> allFiledList = {};
 
@@ -25,7 +23,7 @@ String normal(String path) {
 Iterable<FileSystemEntity> _getInputFolderFilesList(GeneratorOptions options) {
   return Directory(normalize(options.inputFolder)).listSync().where(
       (FileSystemEntity file) =>
-          _inputFileExtensions.any((ending) => file.path.endsWith(ending)));
+          inputFileExtensions.any((ending) => file.path.endsWith(ending)));
 }
 
 String _getAdditionalResultPath(GeneratorOptions options) {

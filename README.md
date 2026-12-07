@@ -57,6 +57,41 @@ Now SwaggerGenerator will generate the API files for you by running:
 dart run build_runner build
 ```
 
+## **Command line**
+The package also has a command line tool that does what the builder does, without build_runner. It reads the options of the builder from your `build.yaml` (see [Configuration](#configuration)), so there is nothing new to configure.
+
+```shell
+dart run swagger_dart_code_generator            # generate into output_folder
+dart run swagger_dart_code_generator --check    # compare with output_folder, write nothing
+dart run swagger_dart_code_generator validate   # only read and generate the specs
+```
+
+- Without a command it reads every spec of `input_folder` (`.swagger`, `.json`, `.yaml`), downloads `input_urls`, writes the files the builder writes into `output_folder` and prints one line per file. They are byte for byte the files build_runner writes. If a spec cannot be read or generated, nothing is written.
+- `--check` generates in memory and compares with `output_folder`. It prints every generated file that is missing or differs and exits with `1` if there is one. Other files in `output_folder` are not looked at: neither the `.g.dart` and `.chopper.dart` files of the other builders nor a file the generator no longer writes (for example after a spec was removed; the tool never deletes files).
+- `validate` checks that every spec can be read and generated. It prints a line for every spec that is not valid JSON or YAML (with the message of the parser), has no `swagger` or `openapi` key, makes the generator fail, or gives code that cannot be formatted, and exits with `1` if there is one. It does not check the spec against the OpenAPI schema.
+- `-f <path>` or `--config <path>` reads another file instead of `build.yaml` of the current folder. `input_folder` and `output_folder` are relative to the folder of that file.
+- Exit codes: `0` success, `1` failure or files that differ, `64` wrong arguments.
+
+The options are taken from the first target that has `builders: swagger_dart_code_generator: options:` (the key can also be written `swagger_dart_code_generator:swagger_dart_code_generator` or `swagger_dart_code_generator|swagger_dart_code_generator`). `dev_options`, `release_options` and `global_options` are not read. `input_urls` are downloaded on every run, also with `--check` and `validate`, and unlike the builder the tool does not save them in `input_folder`.
+
+build_runner owns the files the builder writes, so choose one of the two for a project:
+
+- Generate with build_runner as before, and run `--check` or `validate` in CI to catch a spec that was changed without generating the code again.
+- Or generate with the command line tool and switch the builder off. Keep its `options:`, the tool reads them:
+
+  ```yaml
+  targets:
+    $default:
+      builders:
+        swagger_dart_code_generator:
+          enabled: false
+          options:
+            input_folder: "lib/swaggers/"
+            output_folder: "lib/generated_code/"
+  ```
+
+  `dart run build_runner build` still runs json_serializable and chopper_generator on the files the tool wrote. If build_runner generated the files before, run `dart run build_runner clean` once after switching the builder off: otherwise the next build deletes the files the builder used to write.
+
 ## **Configuration**
 Swagger generator offers some configuration options to generate code. All options should be included on `build.yaml` file on the root of the project:
 
