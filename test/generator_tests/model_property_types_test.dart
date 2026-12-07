@@ -415,11 +415,9 @@ void main() {
   });
 
   group('Properties of type enum', () {
-    test(
-      'Should type a property declared with type enum with its enum',
-      () {
-        final result = generateModels(
-          openApiSchemas('''
+    test('Should type a property declared with type enum with its enum', () {
+      final result = generateModels(
+        openApiSchemas('''
 {
   "Pet": {
     "type": "object",
@@ -427,13 +425,32 @@ void main() {
   }
 }
 '''),
-        );
+      );
 
-        expect(result, containsCode('final enums.PetKind? kind;'));
-      },
-      skip:
-          'bug: a property with `type: "enum"` makes the models generator throw a RangeError',
-    );
+      expect(result, containsCode('final enums.PetKind? kind;'));
+    });
+
+    test('Should read a required property of type enum with its enum', () {
+      final result = generateModels(
+        openApiSchemas('''
+{
+  "Pet": {
+    "type": "object",
+    "required": ["kind"],
+    "properties": { "kind": { "type": "enum", "enum": ["cat", "dog"] } }
+  }
+}
+'''),
+      );
+
+      expect(
+        result,
+        containsCode(
+          "@JsonKey(name: 'kind', toJson: petKindToJson, fromJson: petKindFromJson, ) "
+          'final enums.PetKind kind;',
+        ),
+      );
+    });
   });
 
   group('Property names', () {

@@ -1373,9 +1373,8 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
     required List<String> requiredProperties,
     required bool isDeprecated,
   }) {
-    final enumName = getValidatedClassName(generateEnumName(className, key));
-
-    allEnumNames.add(enumName);
+    final enumName = 'enums.${getValidatedClassName(generateEnumName(className, propertyKey))}';
+    final isPropertyNullable = isNullable(className, requiredProperties, propertyKey, prop);
 
     final unknownEnumValue = generateEnumValue(
       allEnumNames: allEnumNames,
@@ -1384,22 +1383,17 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
       typeName: enumName,
       defaultValue: prop.defaultValue,
       isList: false,
-      isNullable: isNullable(className, requiredProperties, propertyKey, prop),
+      isNullable: isPropertyNullable,
     );
 
     final includeIfNullString = generateIncludeIfNullString();
 
-    var enumPropertyName = className.capitalize + key.capitalize;
-
-    if ((prop.shouldBeNullable || options.nullableModels.contains(className)) &&
-        !requiredProperties.contains(propertyKey)) {
-      enumPropertyName = enumPropertyName.makeNullable();
-    }
+    final typeName = isPropertyNullable ? enumName.makeNullable() : enumName;
 
     return '''
-  @JsonKey(${unknownEnumValue.jsonKey.substring(2)}$includeIfNullString)
+  @JsonKey(name: '${_validatePropertyKey(propertyKey)}'$includeIfNullString${unknownEnumValue.jsonKey})
   ${isDeprecated ? kDeprecatedAnnotation : ''}
-  final $enumPropertyName ${generateFieldName(key)};
+  final $typeName ${generateFieldName(key)};
 
   ${unknownEnumValue.fromJson}''';
   }
