@@ -544,6 +544,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   }
 
   List<String> _getAllMethodModels(SwaggerRoot root, SwaggerRequest request, String response) {
+    // generatedMapping lives in client_mapping.dart, which the builder writes
+    // only with with_converter.
+    if (!options.withConverter) {
+      return [];
+    }
+
     final results = <String>[];
 
     ///Models from parameters

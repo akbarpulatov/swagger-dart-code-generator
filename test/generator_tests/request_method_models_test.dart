@@ -183,26 +183,20 @@ void main() {
           'bug: model_postfix is missing in generatedMapping.putIfAbsent(...)',
     );
 
-    test(
-      'Should not register models without with_converter',
-      () {
-        final result = _petsService(
-          operation,
-          options: GeneratorOptions(
-            inputFolder: '',
-            outputFolder: '',
-            withConverter: false,
-          ),
-        );
+    test('Should not register models without with_converter', () {
+      final result = _petsService(
+        operation,
+        options: GeneratorOptions(
+          inputFolder: '',
+          outputFolder: '',
+          withConverter: false,
+        ),
+      );
 
-        // generatedMapping lives in client_mapping.dart, which the builder
-        // does not write without with_converter.
-        expect(result, isNot(contains('generatedMapping')));
-      },
-      skip:
-          'bug: with_converter: false in Chopper mode does not compile, '
-          'requests still use generatedMapping',
-    );
+      // generatedMapping lives in client_mapping.dart, which the builder
+      // does not write without with_converter.
+      expect(result, isNot(contains('generatedMapping')));
+    });
 
     test('Should use the Chopper JSON converter without with_converter', () {
       final result = _petsService(
