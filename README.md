@@ -245,9 +245,9 @@ A branch fits when its required properties are present and its `fromJson` does n
 
 Union types are used wherever the schema is referenced: model properties, arrays, request bodies and responses, including `List<Animal>` responses decoded by the generated converter. A property declared inline with two or more branches gets its own class named after the model and the property (`Owner$Contact`), as long as one branch is a `$ref`.
 
-What stays as before:
+What does not become a union class:
 
-- A property with one real branch, such as `oneOf: [{$ref: Cat}, {type: 'null'}]`, has the type of that branch (`Cat?`).
+- A property with one real branch, such as `oneOf: [{$ref: Cat}, {type: 'null'}]`, has the type of that branch (`Cat?`). `anyOf` already worked this way, `oneOf` now does too.
 - Inline unions of inline schemas only (`anyOf: [{type: string}, {type: integer}]`) stay `dynamic`, or `Object` for array items.
 - An object that has its own `properties` and uses `oneOf` / `anyOf` only as a constraint stays a regular model.
 - `oneOf` / `anyOf` written inline in a response or request body, without a `$ref`, stays untyped.
