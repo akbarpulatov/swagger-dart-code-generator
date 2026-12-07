@@ -127,12 +127,16 @@ class SwaggerDioRequestsHelper {
   ///
   /// Run-time helpers used for parameters with a serialization (see
   /// [ParameterSerialization]) are recorded in [serializationHelpers].
+  ///
+  /// [listItemType] is the item type when [returnTypeName] is a typedef of a
+  /// list, such as `Tag` for `TagList`. The name alone does not show it.
   Method buildPrivateMethod({
     required Method annotatedMethod,
     required List<Parameter> extraParameters,
     required String requestType,
     required String path,
     required String returnTypeName,
+    String? listItemType,
     required List<String> consumes,
     required Set<String> formDataFileNames,
     required bool isUrlencoded,
@@ -167,6 +171,7 @@ class SwaggerDioRequestsHelper {
             requestType: requestType,
             path: path,
             returnTypeName: returnTypeName,
+            listItemType: listItemType,
             consumes: consumes,
             formDataFileNames: formDataFileNames,
             isUrlencoded: isUrlencoded,
@@ -259,6 +264,7 @@ class SwaggerDioRequestsHelper {
     required String requestType,
     required String path,
     required String returnTypeName,
+    required String? listItemType,
     required List<String> consumes,
     required Set<String> formDataFileNames,
     required bool isUrlencoded,
@@ -397,8 +403,8 @@ class SwaggerDioRequestsHelper {
       'options: _dioRequestOptions($requestOptions,)',
     ].join(', ');
 
-    final decode =
-        '_dioDecodeResponse<$resultType, ${_itemType(resultType)}>(\$response)';
+    final itemType = listItemType ?? _itemType(resultType);
+    final decode = '_dioDecodeResponse<$resultType, $itemType>(\$response)';
     final result = options.customReturnType.isNotEmpty
         ? '$decode.data as $resultType'
         : decode;
