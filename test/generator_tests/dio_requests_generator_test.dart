@@ -440,6 +440,27 @@ void main() {
       );
     });
 
+    test('Should keep path placeholders without a parameter', () {
+      final result = _generate(
+        _dioOptions(),
+        spec: '''
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/pets/{petId}": {
+      "get": { "operationId": "getPet", "responses": { "200": { "description": "ok" } } }
+    }
+  }
+}
+''',
+      );
+
+      expect(
+        result,
+        containsCode("this.client.request<dynamic>('/pets/{petId}',"),
+      );
+    });
+
     test('Should keep null query values with include_null_query_vars', () {
       final result = _generate(_dioOptions(includeNullQueryVars: true));
 
