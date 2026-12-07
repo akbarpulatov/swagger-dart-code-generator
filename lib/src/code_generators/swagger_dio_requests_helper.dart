@@ -182,6 +182,7 @@ class SwaggerDioRequestsHelper {
     required String className,
     required String defaultBaseUrl,
     required List<Method> methods,
+    required String docComment,
   }) {
     final baseUrl = options.withBaseUrl
         ? "(baseUrl ?? Uri.parse('$defaultBaseUrl')).toString()"
@@ -225,7 +226,7 @@ class SwaggerDioRequestsHelper {
 
     return Class(
       (c) => c
-        ..docs.add(kDioServiceHeader)
+        ..docs.addAll([kDioServiceHeader, if (docComment.isNotEmpty) docComment])
         ..name = className
         ..constructors.add(
           Constructor(

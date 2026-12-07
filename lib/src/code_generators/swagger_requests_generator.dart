@@ -69,14 +69,25 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     _serializationHelpers.clear();
 
-    final service = _generateService(swaggerRoot, allEnums, className, fileName);
+    final services = _getAllMethodsContent(
+      swaggerRoot: swaggerRoot,
+      allEnums: allEnums,
+      className: className,
+    );
+
+    final servicesCode = services.entries.map((service) {
+      final docComment = _getServiceDocComment(swaggerRoot, className, service.key);
+      final serviceClass = _generateService(swaggerRoot, service.key, service.value, docComment);
+
+      return serviceClass.accept(DartEmitter());
+    }).join('\n\n');
 
     final String result;
 
     if (_isDio) {
-      result = '${service.accept(DartEmitter())}\n${SwaggerDioRequestsHelper.helpers}';
+      result = '$servicesCode\n${SwaggerDioRequestsHelper.helpers}';
     } else {
-      result = service.accept(DartEmitter()).toString();
+      result = servicesCode;
     }
 
     if (_serializationHelpers.isEmpty) {
@@ -88,17 +99,16 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   Class _generateService(
     SwaggerRoot swaggerRoot,
-    List<EnumModel> allEnums,
     String className,
-    String fileName,
+    List<Method> methods,
+    String docComment,
   ) {
-    final allMethodsContent = _getAllMethodsContent(swaggerRoot: swaggerRoot, allEnums: allEnums);
-
     if (_isDio) {
       return _dioHelper.buildService(
         className: className,
         defaultBaseUrl: _getDefaultBaseUrl(swaggerRoot),
-        methods: allMethodsContent,
+        methods: methods,
+        docComment: docComment,
       );
     }
 
@@ -109,13 +119,53 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     return Class(
       (c) => c
-        ..methods.addAll([_generateCreateMethod(className, chopperClient), ...allMethodsContent])
+        ..methods.addAll([_generateCreateMethod(className, chopperClient), ...methods])
         ..extend = Reference(kChopperService)
-        ..docs.add(kServiceHeader)
+        ..docs.addAll([kServiceHeader, if (docComment.isNotEmpty) docComment])
         ..annotations.add(refer(kChopperApi).call([]))
         ..abstract = true
         ..name = className,
     );
+  }
+
+  /// Class an operation goes to: the class of the file or, with
+  /// `service_per_tag`, the class of its first tag.
+  String _getServiceClassName(String className, SwaggerRequest swaggerRequest) {
+    if (!options.servicePerTag || swaggerRequest.tags.isEmpty) {
+      return className;
+    }
+
+    return _getTagServiceClassName(className, swaggerRequest.tags.first);
+  }
+
+  String _getTagServiceClassName(String className, String tag) {
+    // With the class name of the file in front, tags such as `123abc` or
+    // `response` give valid names without the `$` that getValidatedClassName
+    // adds to them.
+    final tagName = getValidatedClassName(tag.pascalCase).replaceAll(r'$', '');
+
+    return '$className$tagName';
+  }
+
+  /// The `description` of the tag of a per-tag service class from the root
+  /// `tags` list, as a doc comment.
+  String _getServiceDocComment(
+    SwaggerRoot swaggerRoot,
+    String className,
+    String serviceClassName,
+  ) {
+    if (serviceClassName == className) {
+      return '';
+    }
+
+    final tag = swaggerRoot.tags.firstWhereOrNull(
+      (tag) =>
+          tag.description.isNotEmpty &&
+          _getTagServiceClassName(className, tag.name) == serviceClassName,
+    );
+
+    // code_builder ends every doc line itself.
+    return generateDocComment(tag?.description ?? '').trimRight();
   }
 
   Method _generateCreateMethod(String className, String body) {
@@ -184,11 +234,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     );
   }
 
-  List<Method> _getAllMethodsContent({
+  /// Methods of each service class, by class name. The class of the file
+  /// comes first, the per-tag classes follow in the order of their tags.
+  Map<String, List<Method>> _getAllMethodsContent({
     required SwaggerRoot swaggerRoot,
     required List<EnumModel> allEnums,
+    required String className,
   }) {
-    final methods = <Method>[];
+    final services = <String, List<Method>>{className: []};
 
     swaggerRoot.paths.forEach((String path, SwaggerPath swaggerPath) {
       swaggerPath.requests.forEach((String requestType, SwaggerRequest swaggerRequest) {
@@ -300,6 +353,11 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             ..defaultTo = _getDefaultMetaDataValue(swaggerRequest, swaggerRoot),
         );
 
+        final methods = services.putIfAbsent(
+          _getServiceClassName(className, swaggerRequest),
+          () => [],
+        );
+
         if (_isDio) {
           methods.addAll(
             _getDioMethods(
@@ -329,7 +387,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       });
     });
 
-    return methods;
+    return services;
   }
 
   /// Public and private method of one operation for `http_client: dio`.

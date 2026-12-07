@@ -29,6 +29,7 @@ class GeneratorOptions {
     this.excludePaths = const [],
     this.includeTags = const [],
     this.excludeTags = const [],
+    this.servicePerTag = false,
     this.inputUrls = const [],
     this.nullableModels = const [],
     this.cutFromModelNames = '',
@@ -95,6 +96,10 @@ class GeneratorOptions {
 
   /// Skip operations that have any of these tags.
   final List<String> excludeTags;
+
+  /// Generate one service class per first tag of the operations, next to the
+  /// class of the untagged operations.
+  final bool servicePerTag;
 
   @JsonKey(defaultValue: <CustomAnnotationMap>[])
   final List<CustomAnnotationMap> customAnnotations;
