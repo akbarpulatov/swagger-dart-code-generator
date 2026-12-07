@@ -297,13 +297,9 @@ void main() {
       expect(models, containsCode('final List<String> idList;'));
     });
 
-    test(
-      'Should not add the postfix to a primitive wrapped in a schema',
-      () {
-        expect(models, containsCode('final String wrappedId;'));
-      },
-      skip: 'bug: model_postfix turns a schema-wrapped String into `StringDto`',
-    );
+    test('Should not add the postfix to a primitive wrapped in a schema', () {
+      expect(models, containsCode('final String wrappedId;'));
+    });
 
     test(
       'Should add the postfix to the item class of a list alias',

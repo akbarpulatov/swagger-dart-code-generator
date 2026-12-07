@@ -968,7 +968,7 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
 
     if (allEnumsNamesWithoutPrefix.contains(typeName)) {
       typeName = 'enums.$typeName';
-    } else {
+    } else if (!basicTypesMap.containsKey(parameterName)) {
       typeName += options.modelPostfix;
     }
 
