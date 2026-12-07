@@ -4,53 +4,6 @@ import 'package:swagger_dart_code_generator_web_ui/src/generator_api.dart';
 import 'package:swagger_dart_code_generator_web_ui/src/options.dart';
 import 'package:test/test.dart';
 
-/// Every key `_$GeneratorOptionsFromJson` in
-/// lib/src/models/generator_options.g.dart reads. Hard-coded on purpose: a
-/// new generator option must be added here, and to the page.
-const _keysReadByFromJson = {
-  'with_base_url',
-  'add_base_path_to_requests',
-  'with_converter',
-  'ignore_headers',
-  'separate_models',
-  'classes_with_nullabe_lists',
-  'build_only_models',
-  'default_values_map',
-  'default_header_values_map',
-  'response_override_value_map',
-  'input_folder',
-  'output_folder',
-  'enums_case_sensitive',
-  'use_required_attribute_for_headers',
-  'use_path_for_request_names',
-  'include_if_null',
-  'model_postfix',
-  'custom_return_type',
-  'include_paths',
-  'import_paths',
-  'exclude_paths',
-  'input_urls',
-  'nullable_models',
-  'cut_from_model_names',
-  'additional_headers',
-  'override_equals_and_hashcode',
-  'override_to_string',
-  'page_width',
-  'scalars',
-  'overriden_models',
-  'generate_to_json_for',
-  'include_null_query_vars',
-  'multipart_file_type',
-  'urlencoded_file_type',
-  'generate_first_succeed_response',
-  'custom_annotations',
-  'http_client',
-  'generate_doc_comments',
-  'use_schema_default_values',
-  'include_tags',
-  'exclude_tags',
-};
-
 /// The generator's example build.yaml; tests run in the package root.
 String _exampleBuildYaml() => File('../example/build.yaml').readAsStringSync();
 
@@ -97,10 +50,6 @@ void main() {
     });
 
     test('knownOptionKeys are the keys GeneratorOptions.fromJson reads', () {
-      expect(knownOptionKeys, _keysReadByFromJson);
-    });
-
-    test('the hard-coded list matches generator_options.g.dart', () {
       final source = File(
         '../lib/src/models/generator_options.g.dart',
       ).readAsStringSync();
@@ -114,11 +63,41 @@ void main() {
           .allMatches(source.substring(start, end))
           .map((m) => m.group(1)!)
           .toSet();
-      expect(read, _keysReadByFromJson);
+      expect(knownOptionKeys, read);
     });
 
-    test('typedOptionKeys equal knownOptionKeys', () {
-      expect(typedOptionKeys, knownOptionKeys);
+    test('typedOptionKeys are known keys', () {
+      // The tables may lag behind the generator (new options get their type
+      // from the generator default), but must not name options that are gone.
+      expect(knownOptionKeys, containsAll(typedOptionKeys));
+    });
+
+    test('an option missing from the tables is typed by its default', () {
+      const defaults = <String, Object?>{
+        'new_flag': false,
+        'new_name': '',
+        'new_list': <String>[],
+        'new_map': <String, Object?>{},
+        'new_nullable': null,
+      };
+      String? check(String key, Object? value) =>
+          validateOptionValue(key, value, defaults: defaults);
+
+      expect(check('new_flag', true), isNull);
+      expect(check('new_flag', 'yes'), contains('must be true or false'));
+      expect(check('new_name', 'x'), isNull);
+      expect(check('new_name', 1), contains('must be a string'));
+      expect(check('new_list', ['a']), isNull);
+      expect(check('new_list', 'a'), contains('must be a list'));
+      expect(check('new_map', {'a': 1}), isNull);
+      expect(check('new_map', ['a']), contains('must be a map'));
+      // No default to learn the type from: not checked.
+      expect(check('new_nullable', 'anything'), isNull);
+      // Table entries win over the default.
+      expect(
+        validateOptionValue('page_width', 'wide', defaults: defaults),
+        contains('positive whole number'),
+      );
     });
 
     test('builder-only keys are known keys', () {
@@ -932,11 +911,12 @@ http_client: chopper
       final result = parseOptionsYaml(yaml);
       expect(result.errors, isEmpty);
       expect(result.warnings, isEmpty);
-      // Every known option except the builder-only ones is set.
+      // Every option of the tables except the builder-only ones is set.
       expect(
         result.values.keys.toSet(),
-        knownOptionKeys.difference(builderOnlyOptionKeys),
+        containsAll(typedOptionKeys.difference(builderOnlyOptionKeys)),
       );
+      expect(knownOptionKeys, containsAll(result.values.keys));
 
       final options = GeneratorOptions.fromJson(
         mergeOptions(defaultFormValues(), yaml).optionMap,

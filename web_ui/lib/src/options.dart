@@ -510,7 +510,20 @@ Object? _plain(YamlNode node) {
   return node.value;
 }
 
-enum _OptionType { boolean, integer, string, stringList, mapList, scalarMap }
+enum _OptionType {
+  boolean,
+  integer,
+  string,
+  stringList,
+  mapList,
+  scalarMap,
+
+  /// Any list: an option the tables below do not list, with a list default.
+  list,
+
+  /// Any map: an option the tables below do not list, with a map default.
+  map,
+}
 
 /// A field of the maps in a list option such as `default_values_map`.
 class _Field {
@@ -589,18 +602,30 @@ const _scalarFields = [
   _Field('serialize'),
 ];
 
-_OptionType? _typeOf(String key) {
+/// The type of option [key]: from the tables above or, for an option they
+/// do not list (one added to the generator after this page was written),
+/// from [defaultValue], the generator's default for it. So a new boolean,
+/// string, list or map option is checked without a change here; only an
+/// option whose default is `null` or a number stays unchecked until it is
+/// added to the tables.
+_OptionType? _typeOf(String key, Object? defaultValue) {
   if (_booleanOptions.contains(key)) return _OptionType.boolean;
   if (_stringOptions.contains(key)) return _OptionType.string;
   if (_stringListOptions.contains(key)) return _OptionType.stringList;
   if (_mapListOptions.containsKey(key)) return _OptionType.mapList;
   if (key == 'page_width') return _OptionType.integer;
   if (key == 'scalars') return _OptionType.scalarMap;
-  return null;
+  return switch (defaultValue) {
+    bool() => _OptionType.boolean,
+    String() => _OptionType.string,
+    List() => _OptionType.list,
+    Map() => _OptionType.map,
+    _ => null,
+  };
 }
 
-/// Every key [validateOptionValue] knows the type of. Equal to
-/// [knownOptionKeys] (checked by a test).
+/// Every key the tables above name. A subset of [knownOptionKeys] (checked
+/// by a test); other known keys get their type from the generator default.
 Set<String> get typedOptionKeys => {
   ..._booleanOptions,
   ..._stringOptions,
@@ -616,11 +641,18 @@ Set<String> get typedOptionKeys => {
 ///
 /// Compiled to JavaScript, a type error inside `GeneratorOptions.fromJson`
 /// would name minified types, so the page checks the values first.
-String? validateOptionValue(String key, Object? value) {
+///
+/// [defaults] (default: [defaultOptionMap]) gives the type of options the
+/// page has no table entry for.
+String? validateOptionValue(
+  String key,
+  Object? value, {
+  Map<String, Object?>? defaults,
+}) {
   if (value == null) {
     return null;
   }
-  final type = _typeOf(key);
+  final type = _typeOf(key, (defaults ?? defaultOptionMap)[key]);
   switch (type) {
     case null:
       return null;
@@ -642,6 +674,14 @@ String? validateOptionValue(String key, Object? value) {
       return null;
     case _OptionType.stringList:
       return _checkStringList(value, '"$key"');
+    case _OptionType.list:
+      return value is List
+          ? null
+          : '"$key" must be a list, but is ${_describe(value)}';
+    case _OptionType.map:
+      return value is Map
+          ? null
+          : '"$key" must be a map, but is ${_describe(value)}';
     case _OptionType.mapList:
       if (value is! List) {
         return '"$key" must be a list of maps, but is ${_describe(value)}';
