@@ -142,6 +142,8 @@ targets:
 | `use_schema_default_values` | `false` | `false` | If option is true, the `default` of model properties is used for strings, numbers, enums and arrays too, not only for booleans. See [Schema default values](#schema-default-values). |
 | `use_parameter_default_values` | `false` | `false` | If option is true, the `default` of request parameters becomes the default value of the parameters of the generated methods. See [Parameter default values](#parameter-default-values). |
 | `typed_additional_properties` | `false` | `false` | If option is true, objects that only have `additionalProperties` become `Map<String, T>` with the type of the values, and such schemas become typedefs. See [Typed additional properties](#typed-additional-properties). |
+| `prune_unused_models` | `false` | `false` | If option is true, only the models that the generated operations use, directly or through other models, are generated. See [Unused models](#unused-models). |
+| `keep_models` | `[]` | `false` | List of schema names, exactly as written in the spec, that `prune_unused_models` keeps even when no operation uses them. See [Unused models](#unused-models). |
 
 
 
@@ -179,7 +181,7 @@ Details:
 - Tags are exact, case-sensitive names, not regular expressions: `owners` does not match `Owners` or `owner`.
 - An operation without tags is skipped when `include_tags` is set. An operation with one tag from `include_tags` and one from `exclude_tags` is skipped.
 - A skipped operation gets no service method (Chopper and Dio), so also no `generatedMapping` entry and no metadata. The classes and enums made only for it are not generated either: its inline response and request body classes (`OwnersGet$Response`, `OwnersPost$RequestBody`) and the enums of its parameters and inline responses (`OwnersGetSort`).
-- Models of `components.schemas` (OpenAPI 3) and `definitions` (Swagger 2) are all still generated, also those that only skipped operations use. The same goes for `components.responses`, `components.requestBodies` and `components.parameters`, and for their enums.
+- Models of `components.schemas` (OpenAPI 3) and `definitions` (Swagger 2) are all still generated, also those that only skipped operations use. The same goes for `components.responses`, `components.requestBodies` and `components.parameters`, and for their enums. To leave out the models that only skipped operations use, see [Unused models](#unused-models).
 - With `include_paths` or `exclude_paths` the output differs from earlier versions, which matched these against the HTTP method (`get`, `post`) instead of the path when collecting inline response classes. The response classes of included operations were missing with `include_paths`, and a regular expression that matches `get` removed those of every GET operation: they are generated now. The inline classes and enums of excluded operations were generated: they are not anymore.
 
 ### **Service per tag**
@@ -234,6 +236,35 @@ final dio = Dio(BaseOptions(baseUrl: 'https://gap.example.test/api'));
 final animals = GapApiAnimals(dio); // or GapApiAnimals.create(client: dio)
 final owners = GapApiOwners(dio);
 ```
+
+### **Unused models**
+
+With `prune_unused_models: true` a model of `components.schemas` (OpenAPI 3) or `definitions` (Swagger 2) is generated only when the generated code uses it:
+
+```yaml
+include_tags:
+  - owners
+prune_unused_models: true
+keep_models:
+  - Puppy
+```
+
+A model is used when:
+
+- an operation that passes the [operation filters](#operation-filters) refers to it in a parameter (also path-level parameters and parameters from `components.parameters` / `parameters`), in its request body (also from `components.requestBodies`) or in any of its responses, error responses included (also from `components.responses`);
+- `keep_models` names it;
+- a used model refers to it: with a `$ref` (or the Swagger 2 `originalRef`) anywhere inside it, for example in `properties`, `items`, `additionalProperties`, `allOf`, `oneOf` or `anyOf`, or as a `discriminator.mapping` target.
+
+Any other model gets no class, no enum and no union class, as if it were not in the spec.
+
+Details:
+
+- `keep_models` holds schema names exactly as written in the spec, like `nullable_models`: `Puppy`, not `#/components/schemas/Puppy` and not a regular expression. A name that is not in the spec is ignored, so one list can serve several input files.
+- A model that only extends a used model through `allOf` is not used because of that: it is removed unless something else refers to it, for example as a `oneOf` / `anyOf` branch or a `discriminator.mapping` target. Add such subtypes to `keep_models` when you need them.
+- Without any filter option the option still removes the models that no operation uses.
+- `components.responses` and `components.requestBodies` are removed by the same rule, with their `$Response` / `$RequestBody` classes. A name keeps every model of that name, so a used response `Error` also keeps a schema `Error`. `components.parameters` and their enums are not removed.
+- With `build_only_models: true` there are no operations to start from, so nothing is removed.
+- A hand-written model of `overriden_models` may use generated models its schema does not refer to: add those to `keep_models`.
 
 ### **Default Value Map for model generation**
 

@@ -50,6 +50,8 @@ class GeneratorOptions {
     this.useSchemaDefaultValues = false,
     this.useParameterDefaultValues = false,
     this.typedAdditionalProperties = false,
+    this.pruneUnusedModels = false,
+    this.keepModels = const [],
   });
 
   /// Build options from a JSON map.
@@ -123,6 +125,14 @@ class GeneratorOptions {
   /// Type objects that only have `additionalProperties` as
   /// `Map<String, T>`, with `T` the type of the values.
   final bool typedAdditionalProperties;
+
+  /// Generate only the models that the generated operations use, directly or
+  /// through other models.
+  final bool pruneUnusedModels;
+
+  /// Names of schemas that `prune_unused_models` keeps even when no
+  /// operation uses them.
+  final List<String> keepModels;
 
   /// Convert this options instance to JSON.
   Map<String, dynamic> toJson() => _$GeneratorOptionsToJson(this);

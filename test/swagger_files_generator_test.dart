@@ -601,6 +601,29 @@ void main() {
       ]);
     });
 
+    test('separate_models without models writes no part directive', () {
+      const spec = '''
+{
+  "openapi": "3.0.1",
+  "paths": {
+    "/ping": {
+      "get": {
+        "responses": {"200": {"description": "ok", "content": {"application/json": {"schema": {"type": "string"}}}}}
+      }
+    }
+  }
+}
+''';
+
+      final files = _generate(
+        spec,
+        'ping.json',
+        _options(separateModels: true),
+      );
+
+      expect(files['ping.models.swagger.dart'], isNot(contains('part ')));
+    });
+
     test('build_only_models writes the main file without requests', () {
       final options = _options(buildOnlyModels: true);
 
