@@ -538,6 +538,8 @@ const _booleanOptions = {
   'enums_case_sensitive',
   'include_if_null',
   'build_only_models',
+  'generate_doc_comments',
+  'use_schema_default_values',
 };
 
 const _stringOptions = {

@@ -45,6 +45,8 @@ const _keysReadByFromJson = {
   'generate_first_succeed_response',
   'custom_annotations',
   'http_client',
+  'generate_doc_comments',
+  'use_schema_default_values',
 };
 
 /// The generator's example build.yaml; tests run in the package root.
@@ -901,6 +903,8 @@ include_if_null: true
 classes_with_nullabe_lists: [Pet]
 cut_from_model_names: Dto
 build_only_models: false
+generate_doc_comments: true
+use_schema_default_values: true
 model_postfix: Model
 default_values_map:
   - type_name: int
