@@ -233,9 +233,6 @@ void main() {
         // The Child model gets a `shape` property typed `enums.ChildShape`.
         expect(enums['ChildShape']?.values, ['round']);
       },
-      skip:
-          'bug: the enum of an inline allOf property of a parent model is '
-          'not generated when the parent lists its \$ref first',
     );
 
     test('Should collect enums of global parameters', () {
