@@ -11,6 +11,7 @@ const _components = '''
     "Tag": { "type": "object", "properties": { "label": { "type": "string" } } },
     "TagList": { "type": "array", "items": { "\$ref": "#/components/schemas/Tag" } },
     "Numbers": { "type": "array", "items": { "type": "integer" } },
+    "Prices": { "type": "array", "items": { "type": "number" } },
     "Rows": {
       "type": "array",
       "items": { "type": "object", "properties": { "cell": { "type": "string" } } }
@@ -78,9 +79,22 @@ void main() {
         expect(result, containsCode(_registration(r'Rows$Item')));
         expect(result, isNot(contains(r'Tag$Item')));
       },
-      skip:
-          'bug: a parameter referencing a list of inline objects registers '
-          r'`<ResponseType>$Item` instead of the item class',
+    );
+
+    test(
+      'Should not register an item class for a referenced list of numbers',
+      () {
+        final result = _petsService('''
+"get": {
+  "parameters": [
+    { "name": "prices", "in": "query", "schema": { "\$ref": "#/components/schemas/Prices" } }
+  ],
+  $_noContent
+}
+''');
+
+        expect(result, isNot(contains('putIfAbsent')));
+      },
     );
   });
 
@@ -165,44 +179,33 @@ void main() {
 "get": { ${_jsonResponse('{ "\$ref": "#/components/schemas/TagList" }')} }
 ''';
 
-    test(
-      'Should register models with model_postfix',
-      () {
-        final result = _petsService(
-          operation,
-          options: GeneratorOptions(
-            inputFolder: '',
-            outputFolder: '',
-            modelPostfix: 'Dto',
-          ),
-        );
+    test('Should register models with model_postfix', () {
+      final result = _petsService(
+        operation,
+        options: GeneratorOptions(
+          inputFolder: '',
+          outputFolder: '',
+          modelPostfix: 'Dto',
+        ),
+      );
 
-        expect(result, containsCode(_registration('TagDto')));
-      },
-      skip:
-          'bug: model_postfix is missing in generatedMapping.putIfAbsent(...)',
-    );
+      expect(result, containsCode(_registration('TagDto')));
+    });
 
-    test(
-      'Should not register models without with_converter',
-      () {
-        final result = _petsService(
-          operation,
-          options: GeneratorOptions(
-            inputFolder: '',
-            outputFolder: '',
-            withConverter: false,
-          ),
-        );
+    test('Should not register models without with_converter', () {
+      final result = _petsService(
+        operation,
+        options: GeneratorOptions(
+          inputFolder: '',
+          outputFolder: '',
+          withConverter: false,
+        ),
+      );
 
-        // generatedMapping lives in client_mapping.dart, which the builder
-        // does not write without with_converter.
-        expect(result, isNot(contains('generatedMapping')));
-      },
-      skip:
-          'bug: with_converter: false in Chopper mode does not compile, '
-          'requests still use generatedMapping',
-    );
+      // generatedMapping lives in client_mapping.dart, which the builder
+      // does not write without with_converter.
+      expect(result, isNot(contains('generatedMapping')));
+    });
 
     test('Should use the Chopper JSON converter without with_converter', () {
       final result = _petsService(
@@ -218,6 +221,75 @@ void main() {
         result,
         containsCode('converter: converter ?? chopper.JsonConverter(),'),
       );
+    });
+  });
+
+  group('Model registration with model_postfix', () {
+    String postfixService(String operation) => _petsService(
+      operation,
+      options: GeneratorOptions(
+        inputFolder: '',
+        outputFolder: '',
+        modelPostfix: 'Dto',
+      ),
+    );
+
+    String queryParameter(String schema) =>
+        '"parameters": [{ "name": "q", "in": "query", "schema": { "\$ref": "#/components/schemas/$schema" } }]';
+
+    test('Should register a referenced model parameter', () {
+      final result = postfixService('''
+"get": { ${queryParameter('Tag')}, $_noContent }
+''');
+
+      expect(result, containsCode(_registration('TagDto')));
+    });
+
+    test('Should register the items of a referenced list parameter', () {
+      final result = postfixService('''
+"get": { ${queryParameter('TagList')}, $_noContent }
+''');
+
+      expect(result, containsCode(_registration('TagDto')));
+    });
+
+    test('Should register the item class of a list parameter', () {
+      final result = postfixService('''
+"get": { ${queryParameter('Rows')}, $_noContent }
+''');
+
+      expect(result, containsCode(_registration(r'Rows$ItemDto')));
+    });
+
+    test('Should register the items of a referenced list body', () {
+      final result = postfixService('''
+"post": {
+  "requestBody": {
+    "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/TagList" } } }
+  },
+  $_noContent
+}
+''');
+
+      expect(result, containsCode(_registration('TagDto')));
+    });
+
+    test('Should register the item class of a referenced list response', () {
+      final result = postfixService('''
+"get": { ${_jsonResponse('{ "\$ref": "#/components/schemas/Rows" }')} }
+''');
+
+      expect(result, containsCode(_registration(r'Rows$ItemDto')));
+    });
+
+    test('Should register the item class of an inline list response', () {
+      final result = postfixService('''
+"get": {
+  ${_jsonResponse('{ "type": "array", "items": { "type": "object", "properties": { "a": { "type": "string" } } } }')}
+}
+''');
+
+      expect(result, containsCode(_registration(r'PetsGet$Response$ItemDto')));
     });
   });
 }

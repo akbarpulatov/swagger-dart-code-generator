@@ -543,6 +543,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   }
 
   List<String> _getAllMethodModels(SwaggerRoot root, SwaggerRequest request, String response) {
+    // generatedMapping lives in client_mapping.dart, which the builder writes
+    // only with with_converter.
+    if (!options.withConverter) {
+      return [];
+    }
+
     final results = <String>[];
 
     ///Models from parameters
@@ -562,13 +568,15 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
               continue;
             }
 
-            final itemType = getValidatedClassName(ref.getUnformattedRef());
+            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
             results.add(itemType);
           } else {
             final itemsType = schema?.items?.type;
 
-            if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
-              final itemClassName = '${response.replaceAll('?', '')}\$Item';
+            // Only an array of objects gets an item class, `<array name>$Item`.
+            if (itemsType == kObject) {
+              final arrayName = getValidatedClassName(ref.getUnformattedRef());
+              final itemClassName = '$arrayName\$Item${options.modelPostfix}';
 
               results.add(itemClassName);
             }
@@ -579,7 +587,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           continue;
         }
 
-        results.add(ref.getRef());
+        results.add(ref.getRef() + options.modelPostfix);
       }
     }
 
@@ -595,7 +603,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       if (schema?.type == kArray) {
         if (schema?.items?.ref.isNotEmpty == true) {
           final ref = schema!.items!.ref;
-          final itemType = getValidatedClassName(ref.getUnformattedRef());
+          final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
           results.add(itemType);
         } else {
           final itemsType = schema?.items?.type ?? '';
@@ -623,13 +631,16 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         if (schema?.type == kArray) {
           if (schema?.items?.ref.isNotEmpty == true) {
             final ref = schema!.items!.ref;
-            final itemType = getValidatedClassName(ref.getUnformattedRef());
+            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
             results.add(itemType);
           } else {
             final itemsType = schema?.items?.type;
 
             if (!kBasicTypes.contains(itemsType) && schema?.items?.properties != null) {
-              final itemClassName = '$response\$Item';
+              // The item class is named after the array, not after the
+              // response type, which can have the postfix.
+              final arrayName = getValidatedClassName(responseRef.getUnformattedRef());
+              final itemClassName = '$arrayName\$Item${options.modelPostfix}';
 
               results.add(itemClassName);
             }
@@ -648,7 +659,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       } else if (successResponse.content?.schema?.properties.isNotEmpty == true) {
         results.add(response);
       } else if (successResponse.content?.schema?.items?.properties.isNotEmpty == true) {
-        final itemClassName = '$response\$Item';
+        final itemClassName = '$response\$Item${options.modelPostfix}';
 
         results.add(itemClassName);
       } else if (successResponse.content?.schema?.allOf.isNotEmpty == true &&
@@ -1498,6 +1509,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
       if (mappedArrayType == null) {
         return null;
+      }
+
+      // Arrays of `object` and arrays without an item type keep their
+      // `List<dynamic>`: user code may call members on the items.
+      if (arrayType == kString) {
+        return mappedArrayType.asList();
       }
 
       return _mapParameterName(mappedArrayType, '', modelPostfix).asList();
