@@ -27,6 +27,8 @@ class GeneratorOptions {
     this.includePaths = const [],
     this.importPaths = const [],
     this.excludePaths = const [],
+    this.includeTags = const [],
+    this.excludeTags = const [],
     this.inputUrls = const [],
     this.nullableModels = const [],
     this.cutFromModelNames = '',
@@ -86,6 +88,12 @@ class GeneratorOptions {
   final List<String> importPaths;
   final String customReturnType;
   final List<String> excludePaths;
+
+  /// Generate only operations that have at least one of these tags.
+  final List<String> includeTags;
+
+  /// Skip operations that have any of these tags.
+  final List<String> excludeTags;
 
   @JsonKey(defaultValue: <CustomAnnotationMap>[])
   final List<CustomAnnotationMap> customAnnotations;

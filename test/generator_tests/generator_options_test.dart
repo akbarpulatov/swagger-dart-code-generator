@@ -38,6 +38,10 @@ import_paths:
   - "package:uuid/uuid.dart"
 exclude_paths:
   - "/user"
+include_tags:
+  - "pet"
+exclude_tags:
+  - "internal"
 input_urls:
   - url: "https://example.com/swagger.json"
     file_name: "remote"
@@ -107,6 +111,8 @@ void main() {
       expect(options.includePaths, isEmpty);
       expect(options.importPaths, isEmpty);
       expect(options.excludePaths, isEmpty);
+      expect(options.includeTags, isEmpty);
+      expect(options.excludeTags, isEmpty);
       expect(options.inputUrls, isEmpty);
       expect(options.nullableModels, isEmpty);
       expect(options.cutFromModelNames, '');
@@ -146,6 +152,8 @@ void main() {
       expect(options.includePaths, ['^/pet']);
       expect(options.importPaths, ['package:uuid/uuid.dart']);
       expect(options.excludePaths, ['/user']);
+      expect(options.includeTags, ['pet']);
+      expect(options.excludeTags, ['internal']);
       expect(options.nullableModels, ['Order']);
       expect(options.cutFromModelNames, 'Dto');
       expect(options.additionalHeaders, ['Cache-Control']);
