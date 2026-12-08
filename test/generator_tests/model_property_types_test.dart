@@ -533,6 +533,41 @@ void main() {
         ),
       );
     });
+
+    test('Should type a property of type enum without values as Object', () {
+      final result = generateModels(
+        openApiSchemas('''
+{
+  "Pet": {
+    "type": "object",
+    "properties": { "kind": { "type": "enum" } }
+  }
+}
+'''),
+      );
+
+      expect(
+        result,
+        containsCode("@JsonKey(name: 'kind') final Object? kind;"),
+      );
+    });
+
+    test('Should type a property of type enum with its enum from items', () {
+      final result = generateModels(
+        openApiSchemas('''
+{
+  "Pet": {
+    "type": "object",
+    "properties": {
+      "kind": { "type": "enum", "items": { "type": "string", "enum": ["cat", "dog"] } }
+    }
+  }
+}
+'''),
+      );
+
+      expect(result, containsCode('final enums.PetKind? kind;'));
+    });
   });
 
   group('Property names', () {

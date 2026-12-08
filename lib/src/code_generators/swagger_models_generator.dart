@@ -1731,7 +1731,8 @@ static $returnType $fromJsonFunction($valueType? value) => $fromJsonValue;
           allClasses: allClasses,
           isDeprecated: isDeprecated,
         );
-      case 'enum':
+      // Without values here or in items no enum is generated (generateEnumContentIfPossible).
+      case 'enum' when prop.isEnum || prop.items?.isEnum == true:
         return generateEnumPropertyContent(
           key: propertyName,
           className: className,
