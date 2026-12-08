@@ -4,6 +4,7 @@ import 'package:json_annotation/json_annotation.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/constants.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/requests/swagger_request.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/requests/swagger_request_parameter.dart';
+import 'package:swagger_dart_code_generator/src/swagger_models/responses/swagger_response.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/responses/swagger_schema.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_components.dart';
 import 'package:swagger_dart_code_generator/src/swagger_models/swagger_info.dart';
@@ -29,6 +30,7 @@ class SwaggerRoot {
     required this.securityDefinitions,
     required this.servers,
     required this.security,
+    this.responses = const {},
   });
 
   @JsonKey(name: 'openapi')
@@ -57,6 +59,10 @@ class SwaggerRoot {
 
   @JsonKey(name: 'parameters', defaultValue: {})
   Map<String, SwaggerRequestParameter> parameters;
+
+  /// Responses that Swagger 2 operations refer to as `#/responses/Name`.
+  @JsonKey(name: 'responses', defaultValue: {})
+  Map<String, SwaggerResponse> responses;
 
   @JsonKey(name: 'components')
   SwaggerComponents? components;

@@ -107,6 +107,11 @@ class _UsedModels extends SwaggerGeneratorBase {
     _collectRefs(components?.responses[name]?.rawJson, refs);
     _collectRefs(components?.requestBodies[name]?.rawJson, refs);
 
+    // Only result_per_status types the body of a Swagger 2 shared response.
+    if (options.resultPerStatus) {
+      _collectRefs(root.responses[name]?.schema?.rawJson, refs);
+    }
+
     return refs;
   }
 }

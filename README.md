@@ -252,7 +252,7 @@ keep_models:
 
 A model is used when:
 
-- an operation that passes the [operation filters](#operation-filters) refers to it in a parameter (also path-level parameters and parameters from `components.parameters` / `parameters`), in its request body (also from `components.requestBodies`) or in any of its responses, error responses included (also from `components.responses`);
+- an operation that passes the [operation filters](#operation-filters) refers to it in a parameter (also path-level parameters and parameters from `components.parameters` / `parameters`), in its request body (also from `components.requestBodies`) or in any of its responses, error responses included (also from `components.responses`, and with `result_per_status` from Swagger 2 `responses`);
 - `keep_models` names it;
 - a used model refers to it: with a `$ref` (or the Swagger 2 `originalRef`) anywhere inside it, for example in `properties`, `items`, `additionalProperties`, `allOf`, `oneOf` or `anyOf`, or as a `discriminator.mapping` target.
 
@@ -573,12 +573,13 @@ The switch needs no `_` case: the classes are `sealed` and `final`, so the analy
 - The classes are named like the inline response classes: `StationsIdGet$Result`, then `StationsIdGet$200`, `StationsIdGet$4XX` and so on. They are in the `.swagger.dart` file of the service.
 - Every class has `response`, the raw `chopper.Response` or `dio.Response`, for headers and the status code. A class of a response with a body also has `value`, its decoded body. A response without a body (`204` above) has no `value`.
 - A status code picks the class of its exact code first, then of its range (`4XX`), then `Default`.
-- `Default` always exists and catches every status the spec does not declare, for example a `500` above, or a `302` that the client did not follow. It has a `value` only when the spec declares a `default` response with a body.
+- `Default` is every response that is not what the spec declares: an undeclared status, for example a `500` above or a `302` that the client did not follow, or a body that does not fit the type declared for its status, for example an HTML page from a proxy or an empty body. The raw response is in `response`. When the spec declares a `default` response with a body, `Default` has a nullable `value`: the decoded body, or `null` when the body did not fit.
 - The response that gives the method its type without the option keeps that type, also with `response_override_value_map`. An object declared in place in any other response has no class, its `value` is the decoded JSON: `Map<String, dynamic>`, or `List<Map<String, dynamic>>` for an array of such objects.
-- The method does not throw because of a status code. Errors of the connection, timeouts and cancelled requests still throw as before. A body that does not fit the declared type throws, as an invalid body of a success response does without the option. So does an empty body where the spec (or `response_override_value_map`) gives a type: without the option it was a `null` body.
+- A response that is a `$ref` to a shared response, `#/components/responses/Name` (OpenAPI 3) or `#/responses/Name` (Swagger 2), is typed as if the shared response were written in place, also when it gives the method its type (an override still wins). An object in a shared OpenAPI 3 response has the class the models generator writes for it, `Name$Response`.
+- The method does not throw because of a status code or a body. Errors of the connection, timeouts and cancelled requests still throw as before.
 - `custom_return_type` is ignored.
 
-Chopper: the body of every status is decoded with the converter of the client, the same way as a success body. `response.error` keeps what your `errorConverter` made of an error body. With `with_converter: false` give the client a converter that decodes the generated models: `chopper.JsonConverter` alone throws on a model body, as it does without the option.
+Chopper: the body of every status is decoded with the converter of the client, the same way as a success body. `response.error` keeps what your `errorConverter` made of an error body. A client whose converter does not build the models (your own client without the generated converter, or `with_converter: false` with the plain `chopper.JsonConverter`) gets responses with a model body as `Default`.
 
 Dio: the request is sent with your `Dio` and `Options` unchanged, so interceptors still get error responses in `onError`. A `DioException` of type `badResponse` is caught after that and its response becomes a result.
 

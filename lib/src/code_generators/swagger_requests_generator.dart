@@ -320,6 +320,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           root: swaggerRoot,
         );
 
+        final overridenResponses = Map.fromEntries(
+          options.responseOverrideValueMap
+              .where((v) => v.method.isEmpty || v.method == requestType)
+              .map((v) => MapEntry(v.url, v)),
+        );
+
         final returnTypeName = _getReturnTypeName(
           responses: swaggerRequest.responses,
           path: path,
@@ -327,11 +333,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           method: requestType,
           modelPostfix: options.modelPostfix,
           swaggerRoot: swaggerRoot,
-          overridenResponses: Map.fromEntries(
-            options.responseOverrideValueMap
-                .where((v) => v.method.isEmpty || v.method == requestType)
-                .map((v) => MapEntry(v.url, v)),
-          ),
+          overridenResponses: overridenResponses,
         );
 
         final result = options.resultPerStatus
@@ -341,6 +343,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
                 methodName: methodName,
                 requestType: requestType,
                 returnTypeName: returnTypeName,
+                isOverridden: overridenResponses.containsKey(path),
                 swaggerRoot: swaggerRoot,
               )
             : null;
@@ -759,9 +762,15 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     for (final variant in result?.variants ?? <ResultVariant>[]) {
       final swaggerResponse = request.responses[variant.status];
 
-      if (swaggerResponse != null && !_hasInlineObject(swaggerResponse)) {
-        results.addAll(_getResponseModels(root, swaggerResponse, variant.valueType));
+      if (swaggerResponse == null ||
+          _hasInlineObject(swaggerResponse) ||
+          variant.valueType == _decodedObject ||
+          variant.valueType == _decodedList) {
+        continue;
       }
+
+      final body = _sharedResponse(swaggerResponse, root) ?? swaggerResponse;
+      results.addAll(_getResponseModels(root, body, variant.valueType));
     }
 
     return results.where((element) => _isValidModelName(element)).toList();
@@ -2032,20 +2041,26 @@ ${result.switchCode()}''');
 
   /// The result of an operation with `result_per_status`, with a variant for
   /// every declared response. The response that gives the method its return
-  /// type keeps that type, [returnTypeName].
+  /// type keeps that type, [returnTypeName], unless it refers to a shared
+  /// response: that type is mostly `Object`. An override always wins.
   OperationResult _getOperationResult({
     required Map<String, SwaggerResponse> responses,
     required String path,
     required String methodName,
     required String requestType,
     required String returnTypeName,
+    required bool isOverridden,
     required SwaggerRoot swaggerRoot,
   }) {
     final returnTypeResponse = _getReturnTypeResponse(responses);
     final variants = <ResultVariant>[];
 
     responses.forEach((status, response) {
-      final valueType = response == returnTypeResponse
+      final keepsReturnType =
+          response == returnTypeResponse &&
+          (isOverridden || _sharedResponse(response, swaggerRoot) == null);
+
+      final valueType = keepsReturnType
           ? returnTypeName
           : _getResultValueType(
               response,
@@ -2074,7 +2089,8 @@ ${result.switchCode()}''');
 
   /// Type of the body of a response that does not give the method its return
   /// type. An object declared in place there has no class, so its value is
-  /// the decoded JSON.
+  /// the decoded JSON. A reference to a shared response is typed as if the
+  /// shared response were written in place.
   String _getResultValueType(
     SwaggerResponse response, {
     required String path,
@@ -2082,24 +2098,62 @@ ${result.switchCode()}''');
     required String requestType,
     required SwaggerRoot swaggerRoot,
   }) {
-    final schema = response.schema ?? response.content?.schema;
+    final body = _sharedResponse(response, swaggerRoot) ?? response;
+    final schema = body.schema ?? body.content?.schema;
 
     if (schema?.items?.properties.isNotEmpty == true) {
-      return 'List<Map<String, dynamic>>';
+      return _decodedList;
     }
 
-    if (_hasInlineObject(response)) {
-      return 'Map<String, dynamic>';
+    if (_hasInlineObject(body)) {
+      // The models generator writes a class for an object in an OpenAPI 3
+      // shared response, `Forbidden$Response`.
+      if (response.ref.contains(_componentsResponses)) {
+        return getValidatedClassName(
+          '${response.ref.getRef()}\$$kResponse${options.modelPostfix}',
+        );
+      }
+
+      return _decodedObject;
     }
 
     return _getResponseTypeName(
-      response,
+      body,
       path: path,
       methodName: methodName,
       modelPostfix: options.modelPostfix,
       swaggerRoot: swaggerRoot,
       method: requestType,
     );
+  }
+
+  static const _componentsResponses = '#/components/responses/';
+  static const _swagger2Responses = '#/responses/';
+
+  /// Types of a body decoded as JSON, for objects that have no class.
+  static const _decodedObject = 'Map<String, dynamic>';
+  static const _decodedList = 'List<Map<String, dynamic>>';
+
+  /// The shared response that [response] refers to, as if it were written in
+  /// place: `#/components/responses/Name` (OpenAPI 3) or `#/responses/Name`
+  /// (Swagger 2). Without a body when the shared response has none or is
+  /// missing. Null when [response] refers to no shared response.
+  static SwaggerResponse? _sharedResponse(SwaggerResponse response, SwaggerRoot root) {
+    final ref = response.ref;
+    final name = ref.getUnformattedRef();
+
+    if (ref.contains(_componentsResponses)) {
+      // Only the body schema of a shared OpenAPI 3 response is kept.
+      final body = root.components?.responses[name];
+
+      return SwaggerResponse(content: body == null ? null : Content(schema: body));
+    }
+
+    if (ref.contains(_swagger2Responses)) {
+      return root.responses[name] ?? SwaggerResponse();
+    }
+
+    return null;
   }
 
   /// Whether the body of [response] is an object, or an array of objects,

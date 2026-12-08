@@ -24,10 +24,41 @@ const _schemas = '''
           "schema": { "type": "object", "properties": { "reason": { "type": "string" } } }
         }
       }
-    }
+    },
+    "PetFound": {
+      "description": "the pet",
+      "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/Pet" } } }
+    },
+    "Unauthorized": {
+      "description": "not signed in",
+      "content": { "application/json": { "schema": { "\$ref": "#/components/schemas/Problem" } } }
+    },
+    "Problems": {
+      "description": "problems",
+      "content": {
+        "application/json": {
+          "schema": { "type": "array", "items": { "\$ref": "#/components/schemas/Problem" } }
+        }
+      }
+    },
+    "Rows": {
+      "description": "rows",
+      "content": {
+        "application/json": {
+          "schema": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" } } } }
+        }
+      }
+    },
+    "Count": {
+      "description": "count",
+      "content": { "application/json": { "schema": { "type": "integer" } } }
+    },
+    "Gone": { "description": "gone" }
   }
 }
 ''';
+
+String _shared(String name) => '{ "\$ref": "#/components/responses/$name" }';
 
 GeneratorOptions _options({
   bool resultPerStatus = true,
@@ -162,16 +193,26 @@ final class PetsGet$Default extends PetsGet$Result {
         '{ "200": ${_ref('Pet')}, "default": ${_ref('Problem')} }',
       );
 
+      // Null when the body does not fit.
       expect(
         result,
         containsCode(r'''
 final class PetsGet$Default extends PetsGet$Result {
   const PetsGet$Default(super.response, this.value);
 
-  final Problem value;
+  final Problem? value;
 }
 '''),
       );
+    });
+
+    test('Should not make a nullable default value nullable again', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "default": ${_ref('MaybePet')} }',
+      );
+
+      expect(result, containsCode('final MaybePet? value;'));
+      expect(result, isNot(contains('MaybePet??')));
     });
 
     test('Should match exact codes first, then ranges, then the rest', () {
@@ -347,10 +388,16 @@ Future<PetsGet$Result> petsGet() async {
         containsCode(r'''
 final $response = await _petsGet(cancelToken: cancelToken, options: options);
 
-return switch ($response.statusCode) {
-  200 => PetsGet$200($response, _dioDecodeBody<Pet, Pet>($response)),
-  _ => PetsGet$Default($response),
-};
+// A body that does not fit the type declared for its status gives
+// PetsGet$Default, as an undeclared status does.
+try {
+  return switch ($response.statusCode) {
+    200 => PetsGet$200($response, _dioDecodeBody<Pet, Pet>($response)),
+    _ => PetsGet$Default($response),
+  };
+} catch (_) {
+  return PetsGet$Default($response);
+}
 '''),
       );
     });
@@ -574,14 +621,6 @@ return switch ($response.statusCode) {
       );
     });
 
-    test('Should type a reference to a response as Object', () {
-      final result = getPets(
-        '{ "200": { "description": "ok" }, "404": { "\$ref": "#/responses/NotFound" } }',
-      );
-
-      expect(result, containsCode('final Object value;'));
-    });
-
     test('Should give the variant of a success description the return type', () {
       final result = getPets(
         '{ "default": { "description": "default response", "schema": { "\$ref": "#/definitions/Pet" } } }',
@@ -593,6 +632,330 @@ return switch ($response.statusCode) {
           r'_ => PetsGet$Default($response, await _chopperDecodeBody<Pet, Pet>(',
         ),
       );
+    });
+  });
+
+  group('Shared responses', () {
+    test('Should type a shared response like its body', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "401": ${_shared('Unauthorized')} }',
+      );
+
+      expect(result, containsCode('final Problem value;'));
+      expect(
+        result,
+        containsCode(
+          r'401 => PetsGet$401($response, await _chopperDecodeBody<Problem, Problem>(this.client, $response)),',
+        ),
+      );
+      expect(
+        result,
+        contains(
+          'generatedMapping.putIfAbsent(Problem, () => Problem.fromJsonFactory);',
+        ),
+      );
+    });
+
+    test('Should type a shared list response with its item type', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "409": ${_shared('Problems')} }',
+      );
+
+      expect(result, containsCode('final List<Problem> value;'));
+      expect(
+        result,
+        containsCode('_chopperDecodeBody<List<Problem>, Problem>('),
+      );
+      expect(
+        result,
+        contains(
+          'generatedMapping.putIfAbsent(Problem, () => Problem.fromJsonFactory);',
+        ),
+      );
+    });
+
+    test('Should type a shared response of a basic type', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "429": ${_shared('Count')} }',
+      );
+
+      expect(result, containsCode('final int value;'));
+    });
+
+    test('Should type an object in a shared response with its class', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "404": ${_shared('NotFound')} }',
+      );
+
+      expect(result, containsCode(r'final NotFound$Response value;'));
+      expect(
+        result,
+        containsCode(
+          r'generatedMapping.putIfAbsent(NotFound$Response, () => NotFound$Response.fromJsonFactory);',
+        ),
+      );
+    });
+
+    test('Should type an array of objects in a shared response as JSON', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "409": ${_shared('Rows')} }',
+      );
+
+      expect(result, containsCode('final List<Map<String, dynamic>> value;'));
+      expect(result, isNot(contains(r'$Item')));
+    });
+
+    test('Should give a shared response without a body no value', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "410": ${_shared('Gone')}, "418": ${_shared('Missing')} }',
+      );
+
+      expect(result, containsCode(r'const PetsGet$410(super.response);'));
+      expect(result, containsCode(r'const PetsGet$418(super.response);'));
+    });
+
+    test('Should type a shared response of the return type like its body', () {
+      final result = _getPets(
+        '{ "200": ${_shared('PetFound')}, "401": ${_shared('Unauthorized')} }',
+      );
+
+      expect(result, containsCode('final Pet value;'));
+      expect(
+        result,
+        contains(
+          'generatedMapping.putIfAbsent(Pet, () => Pet.fromJsonFactory);',
+        ),
+      );
+    });
+
+    test('Should keep an overridden type of a shared response', () {
+      final result = _getPets(
+        '{ "200": ${_shared('PetFound')} }',
+        options: _options(
+          responseOverrideValueMap: [
+            ResponseOverrideValueMap(
+              url: '/pets',
+              method: 'get',
+              overriddenValue: 'Map<String, int>',
+            ),
+          ],
+        ),
+      );
+
+      expect(result, containsCode('final Map<String, int> value;'));
+    });
+
+    test('Should decode a shared response with Dio', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "401": ${_shared('Unauthorized')} }',
+        options: _options(httpClient: HttpClientType.dio),
+      );
+
+      expect(
+        result,
+        containsCode(
+          r'401 => PetsGet$401($response, _dioDecodeBody<Problem, Problem>($response)),',
+        ),
+      );
+    });
+
+    group('Swagger 2', () {
+      String getPets(String responses, {bool resultPerStatus = true}) {
+        return generateRequests('''
+{
+  "swagger": "2.0",
+  "paths": {
+    "/pets": {
+      "get": { "responses": $responses }
+    }
+  },
+  "responses": {
+    "Broken": { "description": "broken", "schema": { "\$ref": "#/definitions/Pet" } },
+    "Pets": { "description": "pets", "schema": { "type": "array", "items": { "\$ref": "#/definitions/Pet" } } },
+    "Gone": { "description": "gone", "schema": { "type": "object", "properties": { "since": { "type": "string" } } } },
+    "NotFound": { "description": "not found" }
+  },
+  "definitions": {
+    "Pet": { "type": "object", "properties": { "name": { "type": "string" } } }
+  }
+}
+''', options: _options(resultPerStatus: resultPerStatus));
+      }
+
+      test('Should type a shared response like its schema', () {
+        final result = getPets(
+          '{ "200": { "description": "ok" }, "500": { "\$ref": "#/responses/Broken" } }',
+        );
+
+        expect(result, containsCode('final Pet value;'));
+        expect(
+          result,
+          contains(
+            'generatedMapping.putIfAbsent(Pet, () => Pet.fromJsonFactory);',
+          ),
+        );
+      });
+
+      test('Should type a shared list response with its item type', () {
+        final result = getPets('{ "200": { "\$ref": "#/responses/Pets" } }');
+
+        expect(result, containsCode('final List<Pet> value;'));
+        expect(result, containsCode('_chopperDecodeBody<List<Pet>, Pet>('));
+      });
+
+      test('Should type an object in a shared response as decoded JSON', () {
+        final result = getPets(
+          '{ "200": { "description": "ok" }, "410": { "\$ref": "#/responses/Gone" } }',
+        );
+
+        expect(
+          result,
+          containsCode(
+            r'PetsGet$410($response, await _chopperDecodeBody<Map<String, dynamic>,',
+          ),
+        );
+      });
+
+      test('Should give a shared response without a schema no value', () {
+        final result = getPets(
+          '{ "200": { "description": "ok" }, "404": { "\$ref": "#/responses/NotFound" }, "418": { "\$ref": "#/responses/Missing" } }',
+        );
+
+        expect(result, containsCode(r'const PetsGet$404(super.response);'));
+        expect(result, containsCode(r'const PetsGet$418(super.response);'));
+      });
+
+      test('Should not change the output without result_per_status', () {
+        final result = getPets(
+          '{ "200": { "\$ref": "#/responses/Broken" } }',
+          resultPerStatus: false,
+        );
+
+        expect(
+          result,
+          containsCode('Future<chopper.Response<Object>> petsGet()'),
+        );
+      });
+    });
+
+    group('Pruning', () {
+      Map<String, String> generate({required bool resultPerStatus}) {
+        return generateSwaggerFiles(
+          specContents: '''
+{
+  "swagger": "2.0",
+  "paths": {
+    "/pets": {
+      "get": { "responses": { "200": { "description": "ok" }, "500": { "\$ref": "#/responses/Broken" } } }
+    }
+  },
+  "responses": {
+    "Broken": { "description": "broken", "schema": { "\$ref": "#/definitions/Problem" } }
+  },
+  "definitions": {
+    "Problem": { "type": "object", "properties": { "title": { "type": "string" } } }
+  }
+}
+''',
+          fileName: 'pets.json',
+          options: GeneratorOptions(
+            inputFolder: '',
+            outputFolder: '',
+            resultPerStatus: resultPerStatus,
+            pruneUnusedModels: true,
+          ),
+        );
+      }
+
+      test('Should keep the model of a Swagger 2 shared response', () {
+        final files = generate(resultPerStatus: true);
+
+        expect(files['pets.swagger.dart'], contains('class Problem {'));
+      });
+
+      test('Should prune it as before without result_per_status', () {
+        final files = generate(resultPerStatus: false);
+
+        expect(files['pets.swagger.dart'], isNot(contains('class Problem {')));
+      });
+    });
+  });
+
+  group('Bodies that do not fit', () {
+    test('Should give the Default variant without a value', () {
+      final result = _getPets('{ "200": ${_ref('Pet')} }');
+
+      expect(
+        result,
+        containsCode(r'''
+try {
+  return switch ($response.statusCode) {
+    200 => PetsGet$200($response, await _chopperDecodeBody<Pet, Pet>(this.client, $response)),
+    _ => PetsGet$Default($response),
+  };
+} catch (_) {
+  return PetsGet$Default($response);
+}
+'''),
+      );
+    });
+
+    test('Should give a declared Default variant a null value', () {
+      final result = _getPets(
+        '{ "200": ${_ref('Pet')}, "default": ${_ref('Problem')} }',
+      );
+
+      expect(
+        result,
+        containsCode(r'''
+} catch (_) {
+  return PetsGet$Default($response, null);
+}
+'''),
+      );
+    });
+
+    test('Should not catch when no variant decodes a body', () {
+      final result = _getPets(
+        '{ "204": { "description": "deleted" }, "404": { "description": "no" } }',
+      );
+
+      expect(result, isNot(contains('try {')));
+      expect(
+        result,
+        containsCode(r'''
+final $response = await _petsGet();
+
+return switch ($response.statusCode) {
+'''),
+      );
+    });
+
+    test('Should keep a dynamic default value as it is', () {
+      final result = generateRequests(
+        swaggerPaths('''
+{
+  "/pets": {
+    "get": {
+      "responses": {
+        "default": { "description": "default response", "schema": { "type": "string" } }
+      }
+    }
+  }
+}
+'''),
+        options: _options(
+          responseOverrideValueMap: [
+            ResponseOverrideValueMap(
+              url: '/pets',
+              method: 'get',
+              overriddenValue: 'dynamic',
+            ),
+          ],
+        ),
+      );
+
+      expect(result, containsCode('final dynamic value;'));
     });
   });
 
