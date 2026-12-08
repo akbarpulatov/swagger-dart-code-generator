@@ -81,11 +81,17 @@ ${variant.docComment}final class $className extends $name {
         continue;
       }
 
+      // A body that does not fit its type makes the response a Default
+      // without a value, see [switchCode].
+      final valueType = variant.status == 'default'
+          ? _nullable(variant.valueType)
+          : variant.valueType;
+
       result.write('''
 ${variant.docComment}final class $className extends $name {
   const $className(super.response, this.value);
 
-  final ${variant.valueType} value;
+  final $valueType value;
 }
 ''');
     }
@@ -93,7 +99,9 @@ ${variant.docComment}final class $className extends $name {
     return result.toString();
   }
 
-  /// Returns the variant for the status code of `$response`.
+  /// Returns the variant for the status code of `$response`. When the body
+  /// cannot be decoded as the type of that variant, returns the Default
+  /// variant without a value.
   String switchCode() {
     final cases = variants.map((variant) {
       final arguments = variant.valueType.isEmpty
@@ -103,8 +111,30 @@ ${variant.docComment}final class $className extends $name {
       return '${_pattern(variant)} => ${_className(variant)}($arguments),';
     });
 
-    return 'return switch (\$response.statusCode) {\n${cases.join('\n')}\n};';
+    final code =
+        'return switch (\$response.statusCode) {\n${cases.join('\n')}\n};';
+
+    if (variants.every((variant) => variant.valueType.isEmpty)) {
+      return code;
+    }
+
+    final fallback = variants.last;
+    final arguments = fallback.valueType.isEmpty
+        ? r'$response'
+        : r'$response, null';
+
+    return '''
+// A body that does not fit the type declared for its status gives
+// ${_className(fallback)}, as an undeclared status does.
+try {
+  $code
+} catch (_) {
+  return ${_className(fallback)}($arguments);
+}''';
   }
+
+  static String _nullable(String type) =>
+      type.endsWith('?') || type == 'dynamic' ? type : '$type?';
 
   String _className(ResultVariant variant) {
     final suffix = variant.status == 'default'
