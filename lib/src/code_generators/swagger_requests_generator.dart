@@ -2,6 +2,7 @@ import 'package:code_builder/code_builder.dart';
 import 'package:collection/collection.dart';
 import 'package:recase/recase.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/enum_model.dart';
+import 'package:swagger_dart_code_generator/src/code_generators/operation_result.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/parameter_serialization.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_dio_requests_helper.dart';
 import 'package:swagger_dart_code_generator/src/code_generators/swagger_generator_base.dart';
@@ -84,6 +85,10 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
   /// with them, chopper_generator finds them in the typedef itself.
   final _listItemTypes = <String, String>{};
 
+  /// Results of the operations with `result_per_status`, emitted after the
+  /// service classes.
+  final _results = <OperationResult>[];
+
   String generate({
     required SwaggerRoot swaggerRoot,
     required String className,
@@ -96,6 +101,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
     _serializationHelpers.clear();
     _listItemTypes.clear();
+    _results.clear();
     _typedMapNames = _getTypedMapNames(swaggerRoot);
 
     final services = _getAllMethodsContent(
@@ -114,9 +120,9 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     final String result;
 
     if (_isDio) {
-      result = '$servicesCode\n${SwaggerDioRequestsHelper.helpers}';
+      result = '$servicesCode\n${SwaggerDioRequestsHelper.helpers}${_getResultsCode()}';
     } else {
-      result = servicesCode;
+      result = '$servicesCode${_getResultsCode()}';
     }
 
     if (_serializationHelpers.isEmpty) {
@@ -124,6 +130,19 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     return '$result\n${_serializationHelpers.source}';
+  }
+
+  /// The result classes of the operations and their helpers, empty without
+  /// `result_per_status`.
+  String _getResultsCode() {
+    if (!options.resultPerStatus) {
+      return '';
+    }
+
+    final classes = _results.map((result) => result.classes()).join('\n');
+    final helpers = _isDio ? SwaggerDioRequestsHelper.resultHelpers : OperationResult.chopperHelper;
+
+    return '\n$classes\n$helpers';
   }
 
   Class _generateService(
@@ -315,9 +334,28 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           ),
         );
 
+        final result = options.resultPerStatus
+            ? _getOperationResult(
+                responses: swaggerRequest.responses,
+                path: path,
+                methodName: methodName,
+                requestType: requestType,
+                returnTypeName: returnTypeName,
+                swaggerRoot: swaggerRoot,
+              )
+            : null;
+
+        if (result != null) {
+          _results.add(result);
+        }
+
         final String returns;
 
-        if (_isDio) {
+        if (result != null) {
+          // The private method returns the response of any status, the public
+          // method its result.
+          returns = _isDio ? 'Future<dio.Response<dynamic>>' : kFutureResponse;
+        } else if (_isDio) {
           returns = _dioHelper.returnType(returnTypeName);
         } else if (options.customReturnType.isNotEmpty) {
           final innerResponseType = returnTypeName.isEmpty ? 'dynamic' : returnTypeName;
@@ -369,7 +407,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             ..returns = Reference(returns),
         );
 
-        final allModels = _getAllMethodModels(swaggerRoot, swaggerRequest, returnTypeName);
+        final allModels = _getAllMethodModels(swaggerRoot, swaggerRequest, returnTypeName, result);
 
         // Add SwaggerMetaData parameter
         final metaDataParameter = Parameter(
@@ -400,6 +438,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
               path: annotationPath,
               returnTypeName: returnTypeName,
               isUrlencoded: isUrlencoded,
+              result: result,
             ),
           );
           return;
@@ -411,6 +450,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
             metaDataParameter: metaDataParameter,
             allModels: allModels,
             isDeprecated: swaggerRequest.deprecated,
+            result: result,
           ),
         );
       });
@@ -431,6 +471,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     required String path,
     required String returnTypeName,
     required bool isUrlencoded,
+    required OperationResult? result,
   }) {
     final parameters = _dioHelper.reserveNames(method.optionalParameters);
     final extraParameters = _dioHelper.extraParameters(parameters);
@@ -469,6 +510,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       ),
       allModels,
       swaggerRequest.deprecated,
+      result: result,
     );
 
     return [publicMethod, privateMethod];
@@ -486,13 +528,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     required Parameter metaDataParameter,
     required List<String> allModels,
     required bool isDeprecated,
+    required OperationResult? result,
   }) {
     final privateMethod = _getPrivateMethod(
       (method.toBuilder()..optionalParameters.add(metaDataParameter)).build(),
     );
 
     if (method.optionalParameters.every((p) => serializationOf(p) == null)) {
-      final publicMethod = _getPublicMethod(method, allModels, isDeprecated);
+      final publicMethod = _getPublicMethod(method, allModels, isDeprecated, result: result);
       return [publicMethod, privateMethod];
     }
 
@@ -604,6 +647,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         allModels,
         isDeprecated,
         arguments: arguments.map((e) => '${e.$1} : ${e.$2}'),
+        result: result,
       ),
       privateMethod.rebuild(
         (m) => m.optionalParameters
@@ -630,7 +674,12 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         argument.literal.toLowerCase() == "'cookie'";
   }
 
-  List<String> _getAllMethodModels(SwaggerRoot root, SwaggerRequest request, String response) {
+  List<String> _getAllMethodModels(
+    SwaggerRoot root,
+    SwaggerRequest request,
+    String response,
+    OperationResult? result,
+  ) {
     // generatedMapping lives in client_mapping.dart, which the builder writes
     // only with with_converter.
     if (!options.withConverter) {
@@ -702,58 +751,80 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     //Models from responses
     final successResponses = getSuccessedResponses(responses: request.responses);
     for (final successResponse in successResponses) {
-      final responseRef = successResponse.anyRef;
+      results.addAll(_getResponseModels(root, successResponse, response));
+    }
 
-      if (responseRef.isNotEmpty) {
-        final schema = root.allSchemas[responseRef.getUnformattedRef()];
+    // With result_per_status the bodies of the other responses are decoded
+    // too. Their objects declared in place have no class.
+    for (final variant in result?.variants ?? <ResultVariant>[]) {
+      final swaggerResponse = request.responses[variant.status];
 
-        if (schema?.type == kArray) {
-          if (schema?.items?.ref.isNotEmpty == true) {
-            final ref = schema!.items!.ref;
-            final itemSchema = root.allSchemas[ref.getUnformattedRef()];
-
-            if (_hasModelClass(itemSchema)) {
-              final itemType =
-                  getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
-              results.add(itemType);
-            }
-          } else {
-            final itemsType = schema?.items?.type;
-
-            // Only an array of objects gets an item class, `<array name>$Item`.
-            if (itemsType == kObject) {
-              // The item class is named after the array, not after the
-              // response type, which can have the postfix.
-              final arrayName = getValidatedClassName(responseRef.getUnformattedRef());
-              final itemClassName = '$arrayName\$Item${options.modelPostfix}';
-
-              results.add(itemClassName);
-            }
-          }
-        } else {
-          if (!response.startsWith('$kMap<')) {
-            final neededResponse = response.removeListOrStream();
-
-            if (!kBasicTypes.contains(neededResponse) && neededResponse != kDynamic) {
-              results.add(getValidatedClassName(neededResponse));
-            }
-          }
-        }
-      } else if (successResponse.schema?.properties.isNotEmpty == true) {
-        results.add(response);
-      } else if (successResponse.content?.schema?.properties.isNotEmpty == true) {
-        results.add(response);
-      } else if (successResponse.content?.schema?.items?.properties.isNotEmpty == true) {
-        final itemClassName = '$response\$Item${options.modelPostfix}';
-
-        results.add(itemClassName);
-      } else if (successResponse.content?.schema?.allOf.isNotEmpty == true &&
-          successResponse.content?.schema?.title.isNotEmpty == true) {
-        results.add(response);
+      if (swaggerResponse != null && !_hasInlineObject(swaggerResponse)) {
+        results.addAll(_getResponseModels(root, swaggerResponse, variant.valueType));
       }
     }
 
     return results.where((element) => _isValidModelName(element)).toList();
+  }
+
+  /// Models to register for decoding the body of [swaggerResponse] as
+  /// [response], the name of its type.
+  List<String> _getResponseModels(
+    SwaggerRoot root,
+    SwaggerResponse swaggerResponse,
+    String response,
+  ) {
+    final results = <String>[];
+    final responseRef = swaggerResponse.anyRef;
+
+    if (responseRef.isNotEmpty) {
+      final schema = root.allSchemas[responseRef.getUnformattedRef()];
+
+      if (schema?.type == kArray) {
+        if (schema?.items?.ref.isNotEmpty == true) {
+          final ref = schema!.items!.ref;
+          final itemSchema = root.allSchemas[ref.getUnformattedRef()];
+
+          if (_hasModelClass(itemSchema)) {
+            final itemType = getValidatedClassName(ref.getUnformattedRef()) + options.modelPostfix;
+            results.add(itemType);
+          }
+        } else {
+          final itemsType = schema?.items?.type;
+
+          // Only an array of objects gets an item class, `<array name>$Item`.
+          if (itemsType == kObject) {
+            // The item class is named after the array, not after the
+            // response type, which can have the postfix.
+            final arrayName = getValidatedClassName(responseRef.getUnformattedRef());
+            final itemClassName = '$arrayName\$Item${options.modelPostfix}';
+
+            results.add(itemClassName);
+          }
+        }
+      } else {
+        if (!response.startsWith('$kMap<')) {
+          final neededResponse = response.removeListOrStream();
+
+          if (!kBasicTypes.contains(neededResponse) && neededResponse != kDynamic) {
+            results.add(getValidatedClassName(neededResponse));
+          }
+        }
+      }
+    } else if (swaggerResponse.schema?.properties.isNotEmpty == true) {
+      results.add(response);
+    } else if (swaggerResponse.content?.schema?.properties.isNotEmpty == true) {
+      results.add(response);
+    } else if (swaggerResponse.content?.schema?.items?.properties.isNotEmpty == true) {
+      final itemClassName = '$response\$Item${options.modelPostfix}';
+
+      results.add(itemClassName);
+    } else if (swaggerResponse.content?.schema?.allOf.isNotEmpty == true &&
+        swaggerResponse.content?.schema?.title.isNotEmpty == true) {
+      results.add(response);
+    }
+
+    return results;
   }
 
   bool _isValidModelName(String modelName) {
@@ -824,11 +895,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
 
   /// [arguments] of the call of the private method, by default every
   /// parameter is passed with [_publicArgumentValue].
+  ///
+  /// With a [result] (`result_per_status`) the method returns it.
   Method _getPublicMethod(
     Method method,
     List<String> allModels,
     bool isDeprecated, {
     Iterable<String>? arguments,
+    OperationResult? result,
   }) {
     final parameters = method.optionalParameters.map(
       (p) => p.copyWith(annotations: [], defaultTo: _parameterDefaultOf(p)),
@@ -839,13 +913,15 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
         ..optionalParameters.addAll(parameters)
         ..docs.addAll(method.docs)
         ..name = method.name
-        ..returns = method.returns
+        ..returns = result == null ? method.returns : Reference('Future<${result.name}>')
+        ..modifier = result == null ? null : MethodModifier.async
         ..annotations.addAll([if (isDeprecated) refer('deprecated')])
         ..body = _generatePublicMethodCode(
           method.optionalParameters,
           method.name!,
           allModels,
           arguments: arguments,
+          result: result,
         ),
     );
   }
@@ -895,6 +971,7 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     String publicMethodName,
     List<String> allModels, {
     Iterable<String>? arguments,
+    OperationResult? result,
   }) {
     final parametersListString =
         (arguments ?? parameters.map((p) => '${p.name} : ${_publicArgumentValue(p)}')).join(', ');
@@ -908,6 +985,14 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
           : '$validatedName.fromJsonFactory';
       allModelsString += 'generatedMapping.putIfAbsent($validatedName, () => $factory);\n';
     });
+
+    if (result != null) {
+      return Code('''
+$allModelsString
+final \$response = await _$publicMethodName($parametersListString);
+
+${result.switchCode()}''');
+    }
 
     return Code('$allModelsString\nreturn _$publicMethodName($parametersListString);');
   }
@@ -1882,18 +1967,43 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
       return overridenResponses[path]!.overriddenValue;
     }
 
+    final neededResponse = _getReturnTypeResponse(responses);
+
+    if (neededResponse == null) {
+      return '';
+    }
+
+    return _getResponseTypeName(
+      neededResponse,
+      path: path,
+      methodName: methodName,
+      modelPostfix: modelPostfix,
+      swaggerRoot: swaggerRoot,
+      method: method,
+    );
+  }
+
+  /// The response that gives a method its return type: the only success
+  /// response, or the first one with `generate_first_succeed_response`.
+  SwaggerResponse? _getReturnTypeResponse(Map<String, SwaggerResponse> responses) {
     final neededResponses = getSuccessedResponses(responses: responses);
 
-    if (neededResponses.isEmpty) {
-      return '';
-    }
-
     if (neededResponses.length > 1 && !options.generateFirstSucceedResponse) {
-      return '';
+      return null;
     }
 
-    final neededResponse = neededResponses.first;
+    return neededResponses.firstOrNull;
+  }
 
+  /// Type of the body of [neededResponse], empty when it has none.
+  String _getResponseTypeName(
+    SwaggerResponse neededResponse, {
+    required String path,
+    required String methodName,
+    required String modelPostfix,
+    required SwaggerRoot swaggerRoot,
+    required String method,
+  }) {
     if (neededResponse.schema?.type == kObject &&
         neededResponse.schema?.properties.isNotEmpty == true) {
       return _getResponseModelName(path: path, methodName: methodName, modelPostfix: modelPostfix);
@@ -1918,6 +2028,93 @@ class SwaggerRequestsGenerator extends SwaggerGeneratorBase {
     }
 
     return '';
+  }
+
+  /// The result of an operation with `result_per_status`, with a variant for
+  /// every declared response. The response that gives the method its return
+  /// type keeps that type, [returnTypeName].
+  OperationResult _getOperationResult({
+    required Map<String, SwaggerResponse> responses,
+    required String path,
+    required String methodName,
+    required String requestType,
+    required String returnTypeName,
+    required SwaggerRoot swaggerRoot,
+  }) {
+    final returnTypeResponse = _getReturnTypeResponse(responses);
+    final variants = <ResultVariant>[];
+
+    responses.forEach((status, response) {
+      final valueType = response == returnTypeResponse
+          ? returnTypeName
+          : _getResultValueType(
+              response,
+              path: path,
+              methodName: methodName,
+              requestType: requestType,
+              swaggerRoot: swaggerRoot,
+            );
+
+      variants.add(
+        ResultVariant(
+          status,
+          valueType: valueType,
+          itemType: _listItemTypes[valueType] ?? SwaggerDioRequestsHelper.itemTypeOf(valueType),
+          docComment: generateDocComment(response.description),
+        ),
+      );
+    });
+
+    // The base name of the inline response class, as in `PetsGet$Response`.
+    final pathText = path.split('/').map((e) => e.pascalCase).join();
+    final baseName = getValidatedClassName('$pathText${requestType.pascalCase}');
+
+    return OperationResult(baseName, variants, isDio: _isDio);
+  }
+
+  /// Type of the body of a response that does not give the method its return
+  /// type. An object declared in place there has no class, so its value is
+  /// the decoded JSON.
+  String _getResultValueType(
+    SwaggerResponse response, {
+    required String path,
+    required String methodName,
+    required String requestType,
+    required SwaggerRoot swaggerRoot,
+  }) {
+    final schema = response.schema ?? response.content?.schema;
+
+    if (schema?.items?.properties.isNotEmpty == true) {
+      return 'List<Map<String, dynamic>>';
+    }
+
+    if (_hasInlineObject(response)) {
+      return 'Map<String, dynamic>';
+    }
+
+    return _getResponseTypeName(
+      response,
+      path: path,
+      methodName: methodName,
+      modelPostfix: options.modelPostfix,
+      swaggerRoot: swaggerRoot,
+      method: requestType,
+    );
+  }
+
+  /// Whether the body of [response] is an object, or an array of objects,
+  /// declared in place. The models generator only writes a class for the one
+  /// of the response that gives a method its return type.
+  static bool _hasInlineObject(SwaggerResponse response) {
+    final schema = response.schema ?? response.content?.schema;
+
+    if (schema == null) {
+      return false;
+    }
+
+    return schema.properties.isNotEmpty ||
+        (schema.allOf.isNotEmpty && schema.title.isNotEmpty) ||
+        schema.items?.properties.isNotEmpty == true;
   }
 
   /// Base URL that `create()` uses when it gets none: the first OpenAPI 3

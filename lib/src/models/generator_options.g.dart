@@ -151,6 +151,7 @@ GeneratorOptions _$GeneratorOptionsFromJson(Map json) => GeneratorOptions(
           ?.map((e) => e as String)
           .toList() ??
       const [],
+  resultPerStatus: json['result_per_status'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$GeneratorOptionsToJson(
@@ -202,6 +203,7 @@ Map<String, dynamic> _$GeneratorOptionsToJson(
   'typed_additional_properties': instance.typedAdditionalProperties,
   'prune_unused_models': instance.pruneUnusedModels,
   'keep_models': instance.keepModels,
+  'result_per_status': instance.resultPerStatus,
 };
 
 const _$HttpClientTypeEnumMap = {
