@@ -11,6 +11,7 @@ New, all off by default:
 * `include_tags` and `exclude_tags` choose operations by tag
 * `service_per_tag` generates one service class per tag
 * `prune_unused_models` and `keep_models` leave out models that no generated operation uses
+* `result_per_status` makes every method return a sealed result with one class per declared response status, each with its decoded body
 * Command line tool: `dart run swagger_dart_code_generator`, with `--check` and `validate`
 * `web_ui/`: a web page that runs the generator in the browser
 
@@ -26,6 +27,7 @@ Fixes:
 * Models: inner classes and enums inherited through several `allOf` levels, `type: "enum"` properties, `originalRef` properties, `model_postfix` in list aliases, converters for lists of scalar references, schemas that only wrap an enum
 * A Swagger 2 response with an array of strings returns `List<String>`
 * Dio decodes responses that refer to a top-level array schema (before: type error)
+* A property with `type: "enum"` and no values is typed `Object` (before: a reference to an enum that was not generated)
 
 # 4.1.2
 
