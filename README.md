@@ -144,6 +144,7 @@ targets:
 | `typed_additional_properties` | `false` | `false` | If option is true, objects that only have `additionalProperties` become `Map<String, T>` with the type of the values, and such schemas become typedefs. See [Typed additional properties](#typed-additional-properties). |
 | `prune_unused_models` | `false` | `false` | If option is true, only the models that the generated operations use, directly or through other models, are generated. See [Unused models](#unused-models). |
 | `keep_models` | `[]` | `false` | List of schema names, exactly as written in the spec, that `prune_unused_models` keeps even when no operation uses them. See [Unused models](#unused-models). |
+| `result_per_status` | `false` | `false` | If option is true, every service method returns a sealed result with one class per declared response status, each with the decoded body of that status. See [Result per status](#result-per-status). |
 
 
 
@@ -521,6 +522,65 @@ Differences from the Chopper client:
 - Multipart file parameters accept `List<int>`, a file path (`String`) or a dio `MultipartFile`, depending on `multipart_file_type`.
 - `trace` operations are generated only for Dio. Chopper has no annotation for TRACE requests.
 - `with_converter: false` is not supported, because responses are decoded with the generated `$CustomJsonDecoder`.
+
+### **Result per status**
+
+By default a method returns the body of its first success response, and the body of an error response is left undecoded (Chopper) or thrown as a `DioException` (Dio). With `result_per_status: true` every method returns a sealed class with one subclass per response the spec declares, each with the body of that status:
+
+```yaml
+result_per_status: true
+```
+
+```yaml
+/stations/{id}:
+  get:
+    responses:
+      '200':
+        description: The station
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Station' }
+      '204':
+        description: Station closed
+      '404':
+        description: No such station
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Problem' }
+      '4XX':
+        description: Invalid request
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ValidationError' }
+```
+
+`stationsIdGet` now returns `Future<StationsIdGet$Result>`:
+
+```dart
+final result = await api.stationsIdGet(id: 's1');
+
+final text = switch (result) {
+  StationsIdGet$200(:final value) => 'station ${value.name}',
+  StationsIdGet$204() => 'closed',
+  StationsIdGet$404(:final value) => 'not found: ${value.title}',
+  StationsIdGet$4XX(:final value) => 'invalid: ${value.field}',
+  StationsIdGet$Default(:final response) => 'status ${response.statusCode}',
+};
+```
+
+The switch needs no `_` case: the classes are `sealed` and `final`, so the analyzer checks that every status is handled.
+
+- The classes are named like the inline response classes: `StationsIdGet$Result`, then `StationsIdGet$200`, `StationsIdGet$4XX` and so on. They are in the `.swagger.dart` file of the service.
+- Every class has `response`, the raw `chopper.Response` or `dio.Response`, for headers and the status code. A class of a response with a body also has `value`, its decoded body. A response without a body (`204` above) has no `value`.
+- A status code picks the class of its exact code first, then of its range (`4XX`), then `Default`.
+- `Default` always exists and catches every status the spec does not declare, for example a `500` above, or a `302` that the client did not follow. It has a `value` only when the spec declares a `default` response with a body.
+- The response that gives the method its type without the option keeps that type, also with `response_override_value_map`. An object declared in place in any other response has no class, its `value` is the decoded JSON: `Map<String, dynamic>`, or `List<Map<String, dynamic>>` for an array of such objects.
+- The method does not throw because of a status code. Errors of the connection, timeouts and cancelled requests still throw as before. A body that does not fit the declared type throws, as an invalid body of a success response does without the option. So does an empty body where the spec (or `response_override_value_map`) gives a type: without the option it was a `null` body.
+- `custom_return_type` is ignored.
+
+Chopper: the body of every status is decoded with the converter of the client, the same way as a success body. `response.error` keeps what your `errorConverter` made of an error body. With `with_converter: false` give the client a converter that decodes the generated models: `chopper.JsonConverter` alone throws on a model body, as it does without the option.
+
+Dio: the request is sent with your `Dio` and `Options` unchanged, so interceptors still get error responses in `onError`. A `DioException` of type `badResponse` is caught after that and its response becomes a result.
 
 ### **Union types (`oneOf`, `anyOf`, `discriminator`)**
 

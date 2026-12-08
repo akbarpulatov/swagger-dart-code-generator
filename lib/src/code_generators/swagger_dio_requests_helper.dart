@@ -403,7 +403,15 @@ class SwaggerDioRequestsHelper {
       'options: _dioRequestOptions($requestOptions,)',
     ].join(', ');
 
-    final itemType = listItemType ?? _itemType(resultType);
+    // The public method decodes the body of the status it gets.
+    if (options.resultPerStatus) {
+      return '''
+$statements
+return _dioResponseOfAnyStatus(this.$_clientField.request<dynamic>($requestArguments,));
+''';
+    }
+
+    final itemType = listItemType ?? itemTypeOf(resultType);
     final decode = '_dioDecodeResponse<$resultType, $itemType>(\$response)';
     final result = options.customReturnType.isNotEmpty
         ? '$decode.data as $resultType'
@@ -535,7 +543,7 @@ return $result;
       returnTypeName.isEmpty ? kDynamic : returnTypeName;
 
   /// Mirrors the `Item` type argument of Chopper's `send<ResultType, Item>`.
-  static String _itemType(String resultType) {
+  static String itemTypeOf(String resultType) {
     var result = _nonNullable(resultType);
 
     if (result.startsWith('List<') && result.endsWith('>')) {
@@ -791,6 +799,47 @@ void _dioAddJsonFields(dio.FormData formData, Object? value) {
     throw ArgumentError.value(value, 'body', 'Expected a JSON object');
   }
   json.forEach((key, item) => _dioAddField(formData, key.toString(), item));
+}
+''';
+
+  /// Helpers of the methods of `result_per_status`, emitted after [helpers].
+  static const resultHelpers = r'''
+// A response with a status that Dio rejects is a result as well. Failures
+// without a response (connection error, timeout, cancel) are thrown as before.
+// ignore: unused_element
+Future<dio.Response<dynamic>> _dioResponseOfAnyStatus(
+  Future<dio.Response<dynamic>> request,
+) async {
+  try {
+    return await request;
+  } on dio.DioException catch (error) {
+    final response = error.response;
+    if (error.type != dio.DioExceptionType.badResponse || response == null) {
+      rethrow;
+    }
+    return response;
+  }
+}
+
+// The body of a response of any status as ResultType. _dioDecodeResponse
+// only decodes the body of a 2xx response, so it gets the body without the
+// status code.
+// ignore: unused_element
+ResultType _dioDecodeBody<ResultType, Item>(dio.Response<dynamic> response) {
+  var data = response.data;
+
+  // An operation that returns a file reads the body of every status as bytes.
+  if (data is List<int> && !isTypeOf<ResultType, List<int>?>()) {
+    data = utf8.decode(data);
+  }
+
+  final body = dio.Response<dynamic>(
+    data: data,
+    headers: response.headers,
+    requestOptions: response.requestOptions,
+  );
+
+  return _dioDecodeResponse<ResultType, Item>(body).data as ResultType;
 }
 ''';
 }

@@ -52,6 +52,7 @@ class GeneratorOptions {
     this.typedAdditionalProperties = false,
     this.pruneUnusedModels = false,
     this.keepModels = const [],
+    this.resultPerStatus = false,
   });
 
   /// Build options from a JSON map.
@@ -133,6 +134,10 @@ class GeneratorOptions {
   /// Names of schemas that `prune_unused_models` keeps even when no
   /// operation uses them.
   final List<String> keepModels;
+
+  /// Methods return a sealed result with one variant per declared response
+  /// status, each with the decoded body of that status.
+  final bool resultPerStatus;
 
   /// Convert this options instance to JSON.
   Map<String, dynamic> toJson() => _$GeneratorOptionsToJson(this);
